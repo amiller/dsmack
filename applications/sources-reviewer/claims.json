@@ -1,0 +1,421 @@
+[
+ {
+  "note": 1,
+  "text": "Dan Goodin's November 2026 article in Ars Technica reports on HD Moore's canary campaign: https://arstechnica.com/security/2026/11/a-leaky-ai-supply-chain-is-exposing-secret-user-data-at-an-alarming-rate/ (archived copy: https://web.archive.org/web/20261128100639/https://arstechnica.com/security/2026/11/a-leaky-ai-supply-chain-is-exposing-secret-user-data-at-an-alarming-rate/). Dragos published its own write-up of the work: https://www.dragos.com/blog/ai-supply-chain-security-canary-tokens",
+  "urls": [
+   "https://arstechnica.com/security/2026/11/a-leaky-ai-supply-chain-is-exposing-secret-user-data-at-an-alarming-rate/",
+   "https://www.dragos.com/blog/ai-supply-chain-security-canary-tokens"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 2,
+  "text": "OpenRouter announced on 21 November (US time) that it had removed three providers, without naming them, and Jordan Nanos identified them as AtlasCloud, GMICloud and Phala because their OpenRouter pages showed \"0 models\": https://x.com/JordanNanos/status/2124348628659785842 On 28 November we checked OpenRouter's published provider list and each provider's traffic, and both agree with his identification. Data and method: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter",
+  "urls": [
+   "https://x.com/JordanNanos/status/2124348628659785842",
+   "https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter"
+  ],
+  "quotes": [
+   "0 models"
+  ]
+ },
+ {
+  "note": 3,
+  "text": "Each OpenRouter provider page has a chart of tokens processed per day, and on 28 November we added up those daily figures for all 124 providers in OpenRouter's published provider list: https://openrouter.ai/api/v1/providers The four TEE providers averaged 97 billion of 24.1 trillion tokens a day (0.40%) from 1 to 20 October, 141 billion of 27.4 trillion (0.51%) from 21 October to 1 November, and 53 to 62 billion of 36 to 40 trillion (0.13 to 0.17%) from 11 November. OpenRouter's homepage gives a figure of more than 800 trillion tokens a month: https://openrouter.ai/rankings (archived copy: https://web.archive.org/web/20261127124949/https://openrouter.ai/rankings). Data and method: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter",
+  "urls": [
+   "https://openrouter.ai/api/v1/providers",
+   "https://openrouter.ai/rankings",
+   "https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 4,
+  "text": "Sam Altman wrote on X on 25 November 2026, \"We're now testing Private Inference\" with \"a small group of customers\": https://x.com/sama/status/2125638790593274259",
+  "urls": [
+   "https://x.com/sama/status/2125638790593274259"
+  ],
+  "quotes": [
+   "We're now testing Private Inference",
+   "a small group of customers"
+  ]
+ },
+ {
+  "note": 5,
+  "text": "OpenAI's technical white paper \"Private Safety Processing Overview\" was published on 26 October 2026: https://openaiassets.blob.core.windows.net/$web/pdf/c7284810-2252-462f-803e-075b0c95bccb/psp-whitepaper.pdf (archived copy: https://web.archive.org/web/20261111001002/https://openaiassets.blob.core.windows.net/%24web/pdf/c7284810-2252-462f-803e-075b0c95bccb/psp-whitepaper.pdf)",
+  "urls": [
+   "https://openaiassets.blob.core.windows.net/$web/pdf/c7284810-2252-462f-803e-075b0c95bccb/psp-whitepaper.pdf"
+  ],
+  "quotes": [
+   "Private Safety Processing Overview"
+  ]
+ },
+ {
+  "note": 6,
+  "text": "Anthropic published \"Confidential Inference via Trusted Virtual Machines\", written with Pattern Labs, on 18 June 2025: https://www.anthropic.com/research/confidential-inference-trusted-vms (archived copy: https://web.archive.org/web/20261116172030/https://www.anthropic.com/research/confidential-inference-trusted-vms)",
+  "urls": [
+   "https://www.anthropic.com/research/confidential-inference-trusted-vms"
+  ],
+  "quotes": [
+   "Confidential Inference via Trusted Virtual Machines"
+  ]
+ },
+ {
+  "note": 7,
+  "text": "On 28 November we read the daily traffic chart on OpenRouter's Phala provider page: Phala averaged about 55 billion tokens a day from 1 to 20 October, 76 billion from 21 October to 1 November, 39 billion from 8 to 10 November, and zero from 11 November on: https://openrouter.ai/provider/phala Data and method: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter",
+  "urls": [
+   "https://openrouter.ai/provider/phala",
+   "https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 8,
+  "text": "Phala posts a daily token count on X; on 24 October 2026 it reported \"186.42 billion tokens over the past 24 hours\", where OpenRouter's chart for Phala shows 157 billion for the same period: https://x.com/PhalaNetwork/status/2114049810554822902 and https://openrouter.ai/provider/phala Across eight of Phala's posts from 6 October to 5 November, taking each post to cover the 24 hours before it, OpenRouter's figure was between 0.73 and 1.05 times Phala's; the two counts are not defined the same way, so the ratio is approximate. Data and method: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter",
+  "urls": [
+   "https://x.com/PhalaNetwork/status/2114049810554822902",
+   "https://openrouter.ai/provider/phala",
+   "https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter"
+  ],
+  "quotes": [
+   "186.42 billion tokens over the past 24 hours"
+  ]
+ },
+ {
+  "note": 9,
+  "text": "Phala's detailed incident report, published 23 November 2026, says the attacker logged into Phala's Grafana monitoring dashboard on 20 October, then reached the VM manager that controlled the machine and used the operator's own setup path to install an SSH login key. The report does not say how the attacker got the dashboard login: https://phala.com/posts/phala-november-detailed-incident-report",
+  "urls": [
+   "https://phala.com/posts/phala-november-detailed-incident-report"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 10,
+  "text": "On 7 August 2026 Steve Phillips opened issue #119 on Phala's private-ai-gateway repository, reporting that the serving machine \"runs a dev image (is_dev: true)\", that is, a development build rather than the production one: https://github.com/Dstack-TEE/private-ai-gateway/issues/119 (archived copy: https://web.archive.org/web/20261010085352/https://github.com/Dstack-TEE/private-ai-gateway/issues/119). Phala replied the same day with a plan to move to a production image, and on 8 September Phillips confirmed \"the production nologin image on every replica I can observe\". As of 28 November the issue is still open, with two comments.",
+  "urls": [
+   "https://github.com/Dstack-TEE/private-ai-gateway/issues/119"
+  ],
+  "quotes": [
+   "runs a dev image (is_dev: true)",
+   "the production nologin image on every replica I can observe"
+  ]
+ },
+ {
+  "note": 11,
+  "text": "Steve Phillips (elimisteve on GitHub: https://github.com/elimisteve) filed three issues on Phala's private-ai-gateway: #119 and #120 on 7 August (#120 was closed as fixed on 12 August), and #184 on 8 September, about end-to-end encryption keys shared across replicas, which has had no reply: https://github.com/Dstack-TEE/private-ai-gateway/issues/184 In #119 he writes that he found the problem \"while building a third-party ACI client\".",
+  "urls": [
+   "https://github.com/elimisteve",
+   "https://github.com/Dstack-TEE/private-ai-gateway/issues/184"
+  ],
+  "quotes": [
+   "while building a third-party ACI client"
+  ]
+ },
+ {
+  "note": 12,
+  "text": "In April I reported that RedPill's production models were running the development image, the first finding of my DevProof review of RedPill: https://github.com/amiller/devproof-audits-guide/blob/f45f9cd/case-studies/redpill-federated-inference/DEVPROOF-REPORT.md By June those machines ran production images, as the June fleet table shows: https://github.com/amiller/devproof-audits-guide/blob/8c38f332ebbdd040fce03acf20b3fa782a348daf/case-studies/redpill-federated-inference/fleet-inventory.md#L23-L48",
+  "urls": [
+   "https://github.com/amiller/devproof-audits-guide/blob/f45f9cd/case-studies/redpill-federated-inference/DEVPROOF-REPORT.md",
+   "https://github.com/amiller/devproof-audits-guide/blob/8c38f332ebbdd040fce03acf20b3fa782a348daf/case-studies/redpill-federated-inference/fleet-inventory.md#L23-L48"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 13,
+  "text": "NEAR AI's security incident report, published 9 November 2026 and updated 25 November, says the attacker \"exploited a remote code execution vulnerability in SGLang\": https://near.ai/blog/security-incident-report-sglang-vulnerability (archived copy, taken before the 25 November update: https://web.archive.org/web/20261118040259/https://near.ai/blog/security-incident-report-sglang-vulnerability)",
+  "urls": [
+   "https://near.ai/blog/security-incident-report-sglang-vulnerability"
+  ],
+  "quotes": [
+   "exploited a remote code execution vulnerability in SGLang"
+  ]
+ },
+ {
+  "note": 14,
+  "text": "GitHub advisory GHSA-9w53-xr52-mwgj (CVE-2025-10164), published 9 September 2025, describes a remote code execution flaw in SGLang through unsafe deserialization in its update_weights_from_tensor function, affecting versions up to 0.5.3 and fixed in 0.5.4: https://github.com/advisories/GHSA-9w53-xr52-mwgj NEAR's notes name the route the attacker used but not the CVE, so the link between NEAR's incident and this advisory is our inference from that route.",
+  "urls": [
+   "https://github.com/advisories/GHSA-9w53-xr52-mwgj"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 15,
+  "text": "NEAR AI's deployment configuration at commit 132912c, made on 7 November 2026 at 00:32 UTC during the 6 to 8 November incident, starts the GLM-5.3 Flash inference engine with neither an API key nor an admin API key, and when we searched that commit on 28 November no production file set an admin key: https://github.com/nearai/cvm-compose-files/blob/132912c5a119d6011e73c98ec2b23f806c2411cc/prod/GLM-5.3-Flash-SGL-TP4-W4AFP8.yaml#L86-L123 NEAR's own notes of 10 November confirm it: \"Our engines run with no --api-key and no --admin-api-key\": https://github.com/nearai/cvm-compose-files/blob/ab7eeee2e3b480d4f5644d7988586e8f5765a969/docs/glm53-v13-admin-key.md#L9-L10",
+  "urls": [
+   "https://github.com/nearai/cvm-compose-files/blob/132912c5a119d6011e73c98ec2b23f806c2411cc/prod/GLM-5.3-Flash-SGL-TP4-W4AFP8.yaml#L86-L123",
+   "https://github.com/nearai/cvm-compose-files/blob/ab7eeee2e3b480d4f5644d7988586e8f5765a969/docs/glm53-v13-admin-key.md#L9-L10"
+  ],
+  "quotes": [
+   "Our engines run with no --api-key and no --admin-api-key"
+  ]
+ },
+ {
+  "note": 16,
+  "text": "NEAR AI turned on OHTTP (Oblivious HTTP, a way of relaying requests) for all models on 16 April 2026: https://github.com/nearai/cvm-compose-files/commit/912c8a3dec3751671f7d04e44a225a88e02a9671 The unchecked local (loopback) address in the OHTTP code dates from its first commit on 14 April and was replaced on 8 November: https://github.com/nearai/inference-proxy/pull/342 An admin API key first appears in the deployment repository on 9 November: https://github.com/nearai/cvm-compose-files/commit/ab7eeee2e3b480d4f5644d7988586e8f5765a969 The 6 to 8 November window for the incident comes from that commit's note, while NEAR AI's report gives only 8 November.",
+  "urls": [
+   "https://github.com/nearai/cvm-compose-files/commit/912c8a3dec3751671f7d04e44a225a88e02a9671",
+   "https://github.com/nearai/inference-proxy/pull/342",
+   "https://github.com/nearai/cvm-compose-files/commit/ab7eeee2e3b480d4f5644d7988586e8f5765a969"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 17,
+  "text": "On 28 November 2026 NEAR's bug bounty listing on HackenProof showed seven live programs (NEAR Web, NEAR Protocol, NEAR Smart Contracts, NEAR Foundation Web, and three for NEAR Intents), and none of their scope pages mentions near.ai or NEAR AI Cloud: https://hackenproof.com/companies/near (archived copy from October: https://web.archive.org/web/20261008224243/https://hackenproof.com/companies/near)",
+  "urls": [
+   "https://hackenproof.com/companies/near"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 18,
+  "text": "teemoon reviewed the SGLang image NEAR AI deployed (lmsysorg/sglang:v0.5.13.post1) on 3 August 2026, committing the review on 4 August, and rated as critical that its /configure_logging endpoint required no authentication, which it traced to the deployed command setting no key: https://github.com/teemoonai/audits/blob/a659360f6ac8504919c292625398b71ca10ce5dc/images/docker.io/lmsysorg/sglang/sha256-1c64fde976bdf0d56474a30bccbcfc19667e5b3ab34c826a534c9d6aaca41212.md#L141-L160 teemoon's later incident page says the audits \"recorded the open door and missed both steps of the chain\": https://github.com/teemoonai/audits/blob/39eed56271dda69ea0efc9e45056635f2c749843/incidents/2026-11-06-nearai-sglang.md#L107",
+  "urls": [
+   "https://github.com/teemoonai/audits/blob/a659360f6ac8504919c292625398b71ca10ce5dc/images/docker.io/lmsysorg/sglang/sha256-1c64fde976bdf0d56474a30bccbcfc19667e5b3ab34c826a534c9d6aaca41212.md#L141-L160",
+   "https://github.com/teemoonai/audits/blob/39eed56271dda69ea0efc9e45056635f2c749843/incidents/2026-11-06-nearai-sglang.md#L107"
+  ],
+  "quotes": [
+   "recorded the open door and missed both steps of the chain"
+  ]
+ },
+ {
+  "note": 19,
+  "text": "teemoon's record of the NEAR AI SGLang breach, written 25 November 2026, says in its section on what the audits had recorded that they \"recorded the open door and missed both steps of the chain\": https://github.com/teemoonai/audits/blob/main/incidents/2026-11-06-nearai-sglang.md",
+  "urls": [
+   "https://github.com/teemoonai/audits/blob/main/incidents/2026-11-06-nearai-sglang.md"
+  ],
+  "quotes": [
+   "recorded the open door and missed both steps of the chain"
+  ]
+ },
+ {
+  "note": 20,
+  "text": "KTibow's blog post \"Venice is a DeepInfra+ wrapper\", dated 25 November 2026, says \"Venice and Phala can read your end-to-end encrypted prompts if they want to\": https://kendell.dev/blog/venicewrapper/ (archived copy: https://web.archive.org/web/20261126230918/https://kendell.dev/blog/venicewrapper/)",
+  "urls": [
+   "https://kendell.dev/blog/venicewrapper/"
+  ],
+  "quotes": [
+   "Venice is a DeepInfra+ wrapper",
+   "Venice and Phala can read your end-to-end encrypted prompts if they want to"
+  ]
+ },
+ {
+  "note": 21,
+  "text": "KTibow's write-up links to the lines of Venice's documentation for its end-to-end encrypted TEE models, at commit 28d5757: https://github.com/veniceai/api-docs/blob/28d57570565f7cb70e91a982b3ef5d0befb7c942/guides/features/tee-e2ee-models.mdx?plain=1#L182 and https://github.com/veniceai/api-docs/blob/28d57570565f7cb70e91a982b3ef5d0befb7c942/guides/features/tee-e2ee-models.mdx?plain=1#L553-L555 It also links to the code in Phala's gateway, at commit 9f3e693, that reads the client's key from the x-client-pub-key request header: https://github.com/Dstack-TEE/private-ai-gateway/blob/9f3e693befca172c0672fc3af551cab253570540/src/http/app/handlers.rs#L883-L888 We re-read all three on 28 November.",
+  "urls": [
+   "https://github.com/veniceai/api-docs/blob/28d57570565f7cb70e91a982b3ef5d0befb7c942/guides/features/tee-e2ee-models.mdx?plain=1#L182",
+   "https://github.com/veniceai/api-docs/blob/28d57570565f7cb70e91a982b3ef5d0befb7c942/guides/features/tee-e2ee-models.mdx?plain=1#L553-L555",
+   "https://github.com/Dstack-TEE/private-ai-gateway/blob/9f3e693befca172c0672fc3af551cab253570540/src/http/app/handlers.rs#L883-L888"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 22,
+  "text": "KTibow's full technical write-up links every claim to code pinned to a specific commit, and says \"Whoever runs Venice's API can read the replies and inject messages\": https://kendell.dev/_astro/_e2ee-interception.3SX09GMt.md We saved a copy that was byte-identical to the live file on 28 November:",
+  "urls": [
+   "https://kendell.dev/_astro/_e2ee-interception.3SX09GMt.md"
+  ],
+  "quotes": [
+   "Whoever runs Venice's API can read the replies and inject messages"
+  ]
+ },
+ {
+  "note": 23,
+  "text": "Issue #1061 on NEAR AI's cloud-api repository, \"E2EE: authenticate the client response key in the request\", was filed on 14 September 2026 and as of 28 November is still open with no comments: https://github.com/nearai/cloud-api/issues/1061",
+  "urls": [
+   "https://github.com/nearai/cloud-api/issues/1061"
+  ],
+  "quotes": [
+   "E2EE: authenticate the client response key in the request"
+  ]
+ },
+ {
+  "note": 24,
+  "text": "My DevProof review of Venice, 24 April 2026, says \"Venice does not see plaintext on the E2EE path\": https://github.com/amiller/devproof-audits-guide/blob/4320d9da971f647abceb4f4b1e3f73b545f568a9/case-studies/venice-private-inference/DEVPROOF-REPORT.md#L26 Juraj Bednar's audit of venice-e2ee-proxy, 6 August 2026, says \"I found no vulnerability in the proxy or library that breaks E2EE confidentiality\": https://github.com/jooray/venice-e2ee-proxy/blob/4307e9d2e3908c587fbd0de5e241a8f234d33f41/docs/SECURITY-AUDIT.md#L270-L272 His Slovak blog post of 11 August says Venice's network and infrastructure see only encrypted text: https://juraj.bednar.io/blog/2026/08/11/hardverova-atestacia-na-end-to-end-sifrovanu-ai-inferenciu/ teep's end-to-end encryption audit checklist, in a commit from 25 March 2026, asks \"whether additional authenticated data (AAD) is used\": https://github.com/13rac1/teep/blob/6ed6a9fd98dcab3e01742aec9ee1b824f29a8755/docs/audit_prompts/gateway_inference/08_e2ee.md#L70 Its gap document says Venice's servers \"relay the encrypted content but cannot read it\": https://github.com/13rac1/teep/blob/6548996bb53ffa74e05d2b2f52e71534d1650149/docs/attestation_gaps/aci_gateway.md#L48-L50",
+  "urls": [
+   "https://github.com/amiller/devproof-audits-guide/blob/4320d9da971f647abceb4f4b1e3f73b545f568a9/case-studies/venice-private-inference/DEVPROOF-REPORT.md#L26",
+   "https://github.com/jooray/venice-e2ee-proxy/blob/4307e9d2e3908c587fbd0de5e241a8f234d33f41/docs/SECURITY-AUDIT.md#L270-L272",
+   "https://juraj.bednar.io/blog/2026/08/11/hardverova-atestacia-na-end-to-end-sifrovanu-ai-inferenciu/",
+   "https://github.com/13rac1/teep/blob/6ed6a9fd98dcab3e01742aec9ee1b824f29a8755/docs/audit_prompts/gateway_inference/08_e2ee.md#L70",
+   "https://github.com/13rac1/teep/blob/6548996bb53ffa74e05d2b2f52e71534d1650149/docs/attestation_gaps/aci_gateway.md#L48-L50"
+  ],
+  "quotes": [
+   "Venice does not see plaintext on the E2EE path",
+   "I found no vulnerability in the proxy or library that breaks E2EE confidentiality",
+   "whether additional authenticated data (AAD) is used",
+   "relay the encrypted content but cannot read it"
+  ]
+ },
+ {
+  "note": 25,
+  "text": "Erik Voorhees posted on X on 26 November 2026 at 05:26 UTC (the time is decoded from the post's ID) that \"There has been no demonstrated vulnerability.\": https://x.com/ErikVoorhees/status/2125823429370941902 We quote it as given in KTibow's write-up: https://kendell.dev/_astro/_e2ee-interception.3SX09GMt.md",
+  "urls": [
+   "https://x.com/ErikVoorhees/status/2125823429370941902",
+   "https://kendell.dev/_astro/_e2ee-interception.3SX09GMt.md"
+  ],
+  "quotes": [
+   "There has been no demonstrated vulnerability."
+  ]
+ },
+ {
+  "note": 26,
+  "text": "Erik Voorhees replied to KTibow's video post on X on 26 November 2026 at 05:57 UTC (the time is decoded from the post's ID), calling it \"a marketing video not a responsible disclosure\": https://x.com/ErikVoorhees/status/2125831225734578618 Our record of the quote:",
+  "urls": [
+   "https://x.com/ErikVoorhees/status/2125831225734578618"
+  ],
+  "quotes": [
+   "a marketing video not a responsible disclosure"
+  ]
+ },
+ {
+  "note": 27,
+  "text": "NEAR AI's inference-proxy pull request #394, \"Retire E2EE v1 and v2 field encryption\", opened on 27 November 2026 at 05:24 UTC, would make the proxy return an error (HTTP 400) for requests using encryption versions v1, v2 or no version: https://github.com/nearai/inference-proxy/pull/394 As of 28 November it is open with no comments.",
+  "urls": [
+   "https://github.com/nearai/inference-proxy/pull/394"
+  ],
+  "quotes": [
+   "Retire E2EE v1 and v2 field encryption"
+  ]
+ },
+ {
+  "note": 28,
+  "text": "Phala's private-ai-gateway pull request #657, \"Add E2EE v2.1, a TypeScript client, and a migration guide\", opened on 27 November 2026 at 05:15 UTC, contains the phrases \"swap X-Client-Pub-Key to read replies\" (the header that carries the client's public key) and \"for teams running an API in front of the gateway\": https://github.com/Dstack-TEE/private-ai-gateway/pull/657 As of 28 November it is open with no comments.",
+  "urls": [
+   "https://github.com/Dstack-TEE/private-ai-gateway/pull/657"
+  ],
+  "quotes": [
+   "Add E2EE v2.1, a TypeScript client, and a migration guide",
+   "swap X-Client-Pub-Key to read replies",
+   "for teams running an API in front of the gateway"
+  ]
+ },
+ {
+  "note": 29,
+  "text": "On 26 November 2026 Venice changed only the wording of its API documentation, in pull requests #937, #938 and #939: https://github.com/veniceai/api-docs/pull/937 https://github.com/veniceai/api-docs/pull/938 https://github.com/veniceai/api-docs/pull/939",
+  "urls": [
+   "https://github.com/veniceai/api-docs/pull/937",
+   "https://github.com/veniceai/api-docs/pull/938",
+   "https://github.com/veniceai/api-docs/pull/939"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 30,
+  "text": "KTibow's thread went up at 01:40 UTC on 26 November (the time is decoded from the post's ID): https://x.com/KTibow/status/2125766657213939943 In CoinGecko's hourly VVV/USD prices, VVV was at 30.12 at 02:00 UTC that day and 27.48 at 03:00, down 8.8%, after rising from 24.61 at 00:00 UTC on 25 November to 30.11 at 01:00 on 26 November, and it stood at 26.22 at 00:00 on 27 November. That the drop took back about half of the rise is our inference from the same price series. Data and method: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/prices",
+  "urls": [
+   "https://x.com/KTibow/status/2125766657213939943",
+   "https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/prices"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 31,
+  "text": "My DevProof audits are published openly in the DevProof audits guide: https://github.com/amiller/devproof-audits-guide In May I posted my notes on Darkbloom's attestation gaps publicly instead of reporting them privately: https://x.com/socrates1024/status/2053562177118720510",
+  "urls": [
+   "https://github.com/amiller/devproof-audits-guide",
+   "https://x.com/socrates1024/status/2053562177118720510"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 32,
+  "text": "zoan37's verification report on Venice keeps a dated timeline of changes, including the removal of the E2EE models and the deletion of \"self-hosted\" from Venice's docs on 26 November: https://zoan.space/llm-verification/venice.html#timeline It was cited on Hacker News the same day: https://news.ycombinator.com/item?id=50661337",
+  "urls": [
+   "https://zoan.space/llm-verification/venice.html#timeline",
+   "https://news.ycombinator.com/item?id=50661337"
+  ],
+  "quotes": [
+   "self-hosted"
+  ]
+ },
+ {
+  "note": 33,
+  "text": "Maple's AI privacy timeline, licensed CC BY 4.0, has data through 22 November 2026, and 74 of its 193 entries link to an archived copy of their source: https://maple.ai/privacy-timeline (raw data: https://maple.ai/privacy-timeline/data.json; archived copy from 24 October 2026, before the November entries: https://web.archive.org/web/20261024232807/https://maple.ai/privacy-timeline)",
+  "urls": [
+   "https://maple.ai/privacy-timeline",
+   "https://maple.ai/privacy-timeline/data.json"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 34,
+  "text": "The Private Inference Observatory's evidence page is at https://amiller.github.io/awesome-private-inference/evidence.html",
+  "urls": [
+   "https://amiller.github.io/awesome-private-inference/evidence.html"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 35,
+  "text": "KTibow's post says \"a grant from OpenRouter helped with the research\": https://kendell.dev/blog/venicewrapper/",
+  "urls": [
+   "https://kendell.dev/blog/venicewrapper/"
+  ],
+  "quotes": [
+   "a grant from OpenRouter helped with the research"
+  ]
+ },
+ {
+  "note": 36,
+  "text": "We went through the providers' blog posts and official pages from 1 January 2025 to 27 November 2026 and classed each mention of another provider as a partnership, comparison, criticism, praise or incident report, and did the same for their posts on X, which show the same pattern.",
+  "urls": [],
+  "quotes": []
+ },
+ {
+  "note": 37,
+  "text": "Anthony Ronning, Maple's CTO, posted this on X on 27 November 2026 at 15:26 UTC (the time is decoded from the post's ID): https://x.com/anthonyronning/status/2126336925376409828 Our record of the quote:",
+  "urls": [
+   "https://x.com/anthonyronning/status/2126336925376409828"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 38,
+  "text": "Hang Yin, Phala's co-founder, posted this on X on 26 November 2026 at 21:20 UTC (the time is decoded from the post's ID), replying to David Gobaud's audits of Venice, Phala and NEAR AI: https://x.com/bgmshana/status/2126063573583663356 Our record of the quote:",
+  "urls": [
+   "https://x.com/bgmshana/status/2126063573583663356"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 39,
+  "text": "We read these figures from the traffic chart on each OpenRouter provider page in Chrome on 28 November, and fetched and saved the same data again that day. The saved data matches the October figures exactly; for 21 to 28 November it gives Venice 96, NEAR AI 26, Chutes 8 and Darkbloom 25 because 28 November was only a partial day, while 21 to 27 November gives Venice 97, NEAR AI 27, Chutes 9 and Darkbloom 26. Data and method: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter",
+  "urls": [
+   "https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 40,
+  "text": "This is our inference from NEAR AI's daily OpenRouter traffic, in billions of tokens: 42, 53, 37 and 28 on 1 to 4 November; 22, 28, 32, 26 and 23 on 5 to 9 November; and 23, 25, 24, 32 and 33 on 10 to 14 November. Data and method: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter",
+  "urls": [
+   "https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 41,
+  "text": "From 1 to 27 November, models with -TEE in their names carried 17.8 of Chutes's 20.7 billion tokens a day (86%) and about 96% of its requests, according to the usage statistics Chutes publishes, which we read on 28 November: https://api.chutes.ai/invocations/stats/llm Data and method: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/chutes",
+  "urls": [
+   "https://api.chutes.ai/invocations/stats/llm",
+   "https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/chutes"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 42,
+  "text": "We averaged Darkbloom's daily traffic from its OpenRouter provider page: 12.5 billion tokens a day from 8 to 20 November and 25.8 billion from 21 to 27 November. Data and method: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter",
+  "urls": [
+   "https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter"
+  ],
+  "quotes": []
+ },
+ {
+  "note": 43,
+  "text": "On 28 November we checked OpenRouter's list of its 124 providers, and none of Tinfoil, Privatemode, Confer or Maple is on it. Data and method: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter",
+  "urls": [
+   "https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter"
+  ],
+  "quotes": []
+ }
+]

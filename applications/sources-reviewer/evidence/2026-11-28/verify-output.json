@@ -1,0 +1,71 @@
+{
+ "evidence_valid": true,
+ "manifest_sha256": "1327397df9084f73f698ec8099d51e934fab35c8938742d905a1c9563d6ef910",
+ "image": "127.0.0.1:5005/sources-reviewer@sha256:e54be376bfff338b32f6fa160517a65a43b4450539a059f16891c793e44d1c6f",
+ "os_image_hash": "8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030",
+ "cdhash": "0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f",
+ "key_id": "46blYUmZCEqEjj7tg7PyqRGTwc5hANnrgGpVeSKpMEY=",
+ "report_sha256": "2147774e263986c14b479e12e3a55edabf85253fa4c065982b28e68dd6d8a674",
+ "summary_sha256": "2bce3ac05b33415279ffa575f1bb180b21b8cf1e622d19cd74cf5a457da524ec",
+ "artifacts": {
+  "bodies": "0572fb404d55bfcab650c30c60c2305f35156293d1c9262ecb499f7a1a889dcf",
+  "live-daily": "04d8b11995d5f72a6c7127950e53c1e2ab87c27436c7e4408843e153828186bc"
+ },
+ "attest_counter": 299482,
+ "launch_counter": 299483,
+ "event_head": "5440ec8a33f3c5beff3e4d41547e3aa3cf4c05046d01fd05564eaafddc771a17",
+ "roughtime_verified": {
+  "start": [
+   {
+    "name": "int08h-Roughtime",
+    "midp_utc": "2026-11-29T02:46:54Z",
+    "radi": 5
+   },
+   {
+    "name": "roughtime.se",
+    "midp_utc": "2026-11-29T02:46:54Z",
+    "radi": 1
+   },
+   {
+    "name": "time.txryan.com",
+    "midp_utc": "2026-11-29T02:46:54Z",
+    "radi": 3
+   }
+  ],
+  "end": [
+   {
+    "name": "int08h-Roughtime",
+    "midp_utc": "2026-11-29T02:51:48Z",
+    "radi": 5
+   },
+   {
+    "name": "roughtime.se",
+    "midp_utc": "2026-11-29T02:51:48Z",
+    "radi": 1
+   },
+   {
+    "name": "time.txryan.com",
+    "midp_utc": "2026-11-29T02:51:49Z",
+    "radi": 3
+   }
+  ]
+ },
+ "system_events": [
+  [
+   "canary-runner-key",
+   "c467b9736b471e6c9a1eddb9303cdd4c8e8d324f8ffabcc96376e0eda5bdb8f6f8484520557af3ad35d6bc8ba2f040bcaaa5a5c5f2732727adf48edc00225a2b"
+  ],
+  [
+   "services",
+   "7265766965776572"
+  ],
+  [
+   "canary-guest-key",
+   "5c364ff11102abfcd3a26814b31ad1e3a580ffbd5406ad6490465b7d93f066121d8f8d682bbcfbf2b3d300c661077823a60dcd0f1f2507ca3304b8f7f71bee92"
+  ],
+  [
+   "secret-key",
+   "b1b55287f457993a1bb4a09066c273213b14c02e5972166e8da52a87285d0197ecb8d1660a31ece5e9635595e1ec0fc8e4e722156c5cbf444468907da19cd35f"
+  ]
+ ]
+}

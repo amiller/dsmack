@@ -1,9 +1,9 @@
 # Sources reviewer
 
 A workload that re-checks a post's source notes from inside the attested guest and signs the result with the
-guest's `/v1/Attest`. A reader trusts the report because of the code that produced it, which the attestation pins,
-and not because of any TLS transcript. The report records each server's certificate chain fingerprints, but a
-fingerprint list is not a third-party-verifiable transcript: it only says what the attested code saw.
+guest's `/v1/Attest`. The report's authenticity rests on that attestation, which pins the code that produced it.
+The report also records the SHA-256 of each server's certificate chain as the attested code saw it; a reader can
+compare those with what a site serves, but they say nothing a third party could check about what the server sent.
 
 The image holds three files, so its digest commits to all of them:
 
@@ -43,8 +43,8 @@ python3 pack.py workload --image IMAGE --base BASE --out OUT
 python3 ../compute-node/pool_mac_run.py RUNNER RUN 1500 mini-4096-1   # on the Mac, RUN holding OUT's two files
 ```
 
-The image build is reproducible: rebuilding from this directory gives the same digest, which is the digest in the
-compose manifest. The service may reach public IPv4 on port 443 and gvproxy's resolver, and nothing else.
+The image build is reproducible: with buildkit v0.33.1, rebuilding from this directory gives the digest in the
+compose manifest (`COPY --chmod=0644` keeps the checkout's umask out of the layer). The service may reach public IPv4 on port 443 and gvproxy's resolver, and nothing else.
 
 ## Verify
 

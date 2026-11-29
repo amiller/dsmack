@@ -5,23 +5,30 @@ review.py --out DIR --work DIR [--attest]
 
 For every URL in claims.json: fetch over TLS, following redirects by hand, and record each hop's time, status,
 peer address, TLS version and the SHA-256 of every certificate in the verified chain, plus the SHA-256 of the final
-body. X posts are also fetched from the public syndication endpoint and GitHub blob pages as raw files; each quote is
-searched in all of the claim's bodies.
-The OpenRouter scripts at the pinned safehivemind/blogs commit are run unmodified on the pinned archive and on pages
-fetched live, and the figures they give are set next to the published ones in published.json.
+body. X posts are also fetched from the public syndication endpoint and GitHub blob pages as raw files. Each quote is
+searched in the note's own bodies first, then in every body fetched for the post; PDF bodies are searched as text
+(pypdf). The OpenRouter scripts at the pinned safehivemind/blogs commit are run unmodified on the pinned archive and on
+pages fetched live, the figures they give are set next to the published ones in published.json, and the model counts
+of named providers are read from OpenRouter's per-model endpoints API.
+Time comes from three sources: the guest clock (set by the host), the HTTP Date headers of TLS-verified responses, and
+signed Roughtime replies at the start and the end, whose nonces commit to the inputs and to the report so far.
 With --attest, /v1/Attest binds sha256(report) || sha256(summary) as report_data.
 """
 import argparse
+import base64
 import csv
+import email.utils
 import gzip
 import hashlib
 import html
 import http.client
 import io
 import json
+import os
 import re
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tarfile
@@ -30,11 +37,16 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE / 'pypdf-7.1.0-py3-none-any.whl')]
+import roughtime  # noqa: E402
 UA = 'sources-reviewer/1'
 TIMEOUT = 30
 MAX_BODY = 32 << 20
 MAX_HOPS = 10
-HOST_GAP_S = 1.0
+HOST_GAP_S = {'openrouter.ai': 0.3}
+DEFAULT_GAP_S = 1.0
+ROUGHTIME_ATTEMPTS = 3
+CONTEXT_CHARS = 160
 KEEP_HEADERS = ('Content-Type', 'Content-Length', 'Date', 'Last-Modified', 'ETag', 'Location', 'Server', 'Age')
 X_STATUS = re.compile(r'^https://(?:x|twitter)\.com/[^/]+/status/(\d+)')
 SYNDICATION = 'https://cdn.syndication.twimg.com/tweet-result?id=%s&lang=en&token=a'
@@ -60,7 +72,7 @@ def canon(v):
 
 def request(url):
     u = urlsplit(url)
-    gap = last_hit.get(u.hostname, 0) + HOST_GAP_S - time.monotonic()
+    gap = last_hit.get(u.hostname, 0) + HOST_GAP_S.get(u.hostname, DEFAULT_GAP_S) - time.monotonic()
     if gap > 0:
         time.sleep(gap)
     last_hit[u.hostname] = time.monotonic()
@@ -129,17 +141,64 @@ def json_unescape(t):
     return t.replace('\\"', '"').replace('\\/', '/').replace('\\n', '\n').replace('\\t', '\t')
 
 
+_variants = {}
+PREFERRED = ['pdf-text', 'tags-stripped', 'markdown-stripped', 'json-unescaped', 'text']
+
+
+def pdf_text(body):
+    from pypdf import PdfReader
+    return ' '.join(p.extract_text() or '' for p in PdfReader(io.BytesIO(body)).pages)
+
+
 def variants(body):
-    t = body.decode('utf-8', 'replace')
-    j = json_unescape(t)
-    return {'text': norm(t), 'json-unescaped': norm(j), 'tags-stripped': norm(re.sub(r'<[^>]+>', ' ', j))}
+    """Normalised texts of one body, by normalisation; a PDF is also read as text. Cached by body hash."""
+    h = sha(body)
+    if h not in _variants:
+        t = body.decode('utf-8', 'replace')
+        j = json_unescape(t)
+        stripped = re.sub(r'<[^>]+>', ' ', re.sub(r'<(script|style)\b.*?</\1\s*>', ' ', j, flags=re.S | re.I))
+        v = {'tags-stripped': norm(stripped), 'markdown-stripped': norm(re.sub(r'\*\*|__|`', '', stripped)),
+             'json-unescaped': norm(j), 'text': norm(t)}
+        if body.startswith(b'%PDF'):
+            try:
+                v['pdf-text'] = norm(pdf_text(body))
+            except Exception as e:  # recorded with the match, not retried another way
+                v['pdf-error'] = '%s: %s' % (type(e).__name__, e)
+        _variants[h] = v
+    return _variants[h]
 
 
-def find_quote(quote, sources):
+def context(text, i, n):
+    """About one sentence around text[i:i+n]: out to the nearest sentence end within CONTEXT_CHARS on each side."""
+    lo = max(i - CONTEXT_CHARS, 0)
+    ends = [m.end() for m in re.finditer(r'[.!?]["\')]? ', text[lo:i])]
+    a = lo + ends[-1] if ends else lo
+    m = re.search(r'[.!?]["\')]?( |$)', text[i + n:i + n + CONTEXT_CHARS])
+    b = i + n + m.end() if m else min(i + n + CONTEXT_CHARS, len(text))
+    return ('' if a == 0 or ends else '...') + text[a:b].strip() + ('' if m or b == len(text) else '...')
+
+
+def search(q, sources):
+    """Per source, the normalisations that contain q; context comes from the first, in PREFERRED order."""
+    out = []
+    for url, endpoint, vs in sources:
+        names = [n for n in PREFERRED if n in vs and q in vs[n]]
+        if names:
+            text = vs[names[0]]
+            out.append({'url': url, 'endpoint': endpoint, 'variant': names[0], 'variants': names,
+                        'context': context(text, text.find(q), len(q))})
+    return out
+
+
+def find_quote(quote, own, post):
+    """Search the note's own sources, then every source of the post; `found_in` says which matched."""
     q = norm(quote)
-    where = [{'url': url, 'endpoint': endpoint, 'variant': name}
-             for url, endpoint, vs in sources for name, text in vs.items() if q in text]
-    return {'quote': quote, 'found': bool(where), 'where': where}
+    where = search(q, own)
+    found_in = 'note' if where else None
+    if not where:
+        where = search(q, [s for s in post if s[1] not in {o[1] for o in own}])
+        found_in = 'post' if where else None
+    return {'quote': quote, 'found': bool(where), 'found_in': found_in, 'where': where}
 
 
 def snowflake_time(i):
@@ -159,7 +218,7 @@ def alternates(url):
 
 
 def review_claims(claims, fetch):
-    out = []
+    out, own = [], []
     for c in claims:
         urls, sources = [], []
         for url in c['urls']:
@@ -178,7 +237,73 @@ def review_claims(claims, fetch):
             if m:
                 entry['post_time_from_id'] = snowflake_time(m.group(1))
             urls.append(entry)
-        out.append({'note': c['note'], 'urls': urls, 'quotes': [find_quote(q, sources) for q in c['quotes']]})
+        out.append({'note': c['note'], 'urls': urls})
+        own.append(sources)
+    post = [s for sources in own for s in sources]
+    for c, o, sources in zip(claims, out, own):
+        o['quotes'] = [find_quote(q, sources, post) for q in c['quotes']]
+    return out
+
+
+def model_counts(spec, fetch, providers):
+    """Models listing at least one endpoint per provider slug, from /api/v1/models and each model's endpoints."""
+    rec, body = fetch('https://openrouter.ai/api/v1/models')
+    if rec['status'] != 200:
+        return {'models_list': {'status': rec['status'], 'error': rec['error']}, 'not_run': 'model list fetch failed'}
+    counts, failed = {}, {}
+    for m in json.loads(body)['data']:
+        erec, ebody = fetch('https://openrouter.ai/api/v1/models/%s/endpoints' % m['id'])
+        if erec['status'] != 200:
+            failed[m['id']] = erec['status'] if erec['status'] is not None else erec['error']
+            continue
+        for slug in {e['tag'].split('/')[0] for e in json.loads(ebody)['data']['endpoints']}:
+            counts[slug] = counts.get(slug, 0) + 1
+    names = {p['slug']: p['name'] for p in providers['data']}
+    checks = [dict(c, name=names.get(c['slug']), recomputed=counts.get(c['slug'], 0),
+                   match=counts.get(c['slug'], 0) == c['published']) for c in spec['model_counts']]
+    return {'models_list': {'status': rec['status'], 'body_sha256': rec['body_sha256'],
+                            'models': len(json.loads(body)['data'])},
+            'endpoint_fetch_failures': failed, 'models_per_provider': counts,
+            'listed_providers_without_models': sorted(set(names) - set(counts)), 'checks': checks}
+
+
+def tls_date_window(records):
+    """Earliest and latest HTTP Date header among responses that arrived over verified TLS."""
+    seen = []
+    for rec in records.values():
+        for h in rec['hops']:
+            if 'tls' in h and 'Date' in h.get('headers', {}):
+                seen.append((email.utils.parsedate_to_datetime(h['headers']['Date']), urlsplit(h['url']).hostname, h['url']))
+    seen.sort()
+    pick = lambda x: {'date': x[0].strftime('%Y-%m-%dT%H:%M:%SZ'), 'host': x[1], 'url': x[2]}
+    return {'label': 'server time from HTTP Date headers of responses received over TLS verified by the attested code',
+            'responses': len(seen), 'hosts': len({x[1] for x in seen}),
+            'earliest': pick(seen[0]) if seen else None, 'latest': pick(seen[-1]) if seen else None}
+
+
+def roughtime_round(servers, label, seed):
+    """Query each pinned server; nonce i = sha256(label || seed || reply i-1), so the replies are chained."""
+    out, prev = [], b''
+    for s in servers:
+        key = base64.b64decode(s['public_key'])
+        nonce = hashlib.sha256(b'dsmack.sources-reviewer.roughtime/1|' + label + b'|' + seed + prev).digest()
+        entry = {'name': s['name'], 'host': s['host'], 'port': s['port'], 'nonce': nonce.hex(),
+                 'prev_reply_sha256': sha(prev) if prev else None, 'attempts': []}
+        for _ in range(ROUGHTIME_ATTEMPTS):
+            try:
+                q = roughtime.query(s['host'], s['port'], key, nonce)
+            except OSError as e:
+                entry['attempts'].append({'guest_time': stamp(), 'error': '%s: %s' % (type(e).__name__, e)})
+                continue
+            entry['attempts'].append({'guest_time': stamp(), 'address': q['address'], 'rtt_ms': q['rtt_ms']})
+            entry.update(request=base64.b64encode(q['request']).decode(), reply=base64.b64encode(q['reply']).decode())
+            try:
+                entry['verified'] = roughtime.check(q['request'], q['reply'], key, nonce)
+                prev = q['reply']
+            except (ValueError, KeyError, struct.error) as e:
+                entry['verify_error'] = '%s: %s' % (type(e).__name__, e)
+            break
+        out.append(entry)
     return out
 
 
@@ -295,6 +420,7 @@ def measure(spec, fetch, work):
     live['csv_sha256'] = sha(live_csv)
     live['compare_phala'] = run('compare_phala.py', work / 'live')
     live.update(evaluate(spec, live_csv, providers, live['compare_phala']['stdout']))
+    live['model_counts'] = model_counts(spec, fetch, providers)
     out['live'] = live
     return out, live_csv
 
@@ -306,9 +432,20 @@ def summarize(r):
     claim_urls = {u['url'] for c in r['claims'] for u in c['urls']}
     claim_ok = sum(1 for u in claim_urls if f[u]['status'] == 200)
     qs = [q for c in r['claims'] for q in c['quotes']]
-    lines = ['Sources review, %s to %s (guest clock, UTC)' % (r['started'], r['finished']),
-             'claims.json sha256 %s, review.py sha256 %s, published.json sha256 %s' % (
-                 r['task']['claims_sha256'], r['task']['review_py_sha256'], r['task']['published_sha256']),
+    t = r['time']
+    w = t['tls_date_headers']
+    lines = ['Sources review, %s to %s by the guest clock (set by the host, UTC)' % (r['started'], r['finished']),
+             'Server time carried inside verified TLS (HTTP Date headers, %d responses from %d hosts): %s (%s) to %s (%s)' % (
+                 w['responses'], w['hosts'], w['earliest']['date'], w['earliest']['host'], w['latest']['date'], w['latest']['host'])
+             if w['earliest'] else 'No HTTP Date header arrived over verified TLS']
+    for label in ('start', 'end'):
+        rt = t['roughtime_' + label]
+        good = [x for x in rt if 'verified' in x]
+        lines.append('Roughtime at %s: %d of %d pinned servers gave a reply that verifies: %s%s' % (
+            label, len(good), len(rt), ', '.join('%s %s (radius %ds)' % (x['name'], x['verified']['midp_utc'], x['verified']['radi'])
+                                               for x in good) or 'none',
+            ''.join('; %s: %s' % (x['name'], x.get('verify_error') or x['attempts'][-1].get('error')) for x in rt if 'verified' not in x)))
+    lines += ['files: ' + ', '.join('%s %s' % (n, h[:16]) for n, h in r['task']['files_sha256'].items()),
              '%d claim URLs: %d returned HTTP 200 (after redirects). %d requests in all: %d HTTP 200, %d other status, %d with no response.' % (
                  len(claim_urls), claim_ok, len(f), ok, len(f) - ok - err, err),
              'Quotes found: %d of %d.' % (sum(q['found'] for q in qs), len(qs)), '']
@@ -316,7 +453,11 @@ def summarize(r):
         st = ', '.join('%s %s' % (u['url'], u['status'] if u['status'] is not None else u['error']) +
                        ''.join(' (%s %s)' % (x['endpoint'], x['status'] if x['status'] is not None else x['error'])
                                for x in u.get('alternates', [])) for u in c['urls'])
-        qf = ''.join('\n    quote %s: %r' % ('found' if q['found'] else 'NOT FOUND', q['quote']) for q in c['quotes'])
+        qf = ''.join('\n    quote %s: %r' % (('found in %s %s (%s)' % ('this note\'s source' if q['found_in'] == 'note'
+                                                                         else 'another note\'s source', q['where'][0]['endpoint'],
+                                                                         q['where'][0]['variant']))
+                                               if q['found'] else 'NOT FOUND', q['quote']) +
+                     ('\n      context: %s' % q['where'][0]['context'] if q['found'] else '') for q in c['quotes'])
         lines.append('note %d: %s%s' % (c['note'], st or 'no URLs', qf))
     m = r['measurements']
     lines.append('')
@@ -337,6 +478,14 @@ def summarize(r):
                 lines.append('  note %d %s %s %s..%s: published %s, recomputed %s (unrounded %s)' % (
                     g['note'], g['kind'], g.get('series', g.get('posted', g.get('stat', ''))), g.get('from', ''), g.get('to', ''),
                     g['published'], g['recomputed_rounded'], g['recomputed'] if g['recomputed'] is None else round(g['recomputed'], 4)))
+    mc = m.get('live', {}).get('model_counts')
+    if mc and 'checks' in mc:
+        lines.append('OpenRouter models API (%d models, %d endpoint lists not fetched): %s' % (
+            mc['models_list']['models'], len(mc['endpoint_fetch_failures']),
+            ', '.join('note %d %s: %d models (published %d)' % (c['note'], c['name'], c['recomputed'], c['published'])
+                      for c in mc['checks'])))
+    elif mc:
+        lines.append('OpenRouter models API: not run (%s)' % mc['not_run'])
     return '\n'.join(lines) + '\n'
 
 
@@ -360,17 +509,27 @@ def main():
     p.add_argument('--work', type=Path, required=True)
     p.add_argument('--attest', action='store_true')
     a = p.parse_args()
-    files = {n: (HERE / n).read_bytes() for n in ('claims.json', 'published.json', 'review.py')}
+    names = ('claims.json', 'published.json', 'review.py', 'roughtime.py', 'roughtime-servers.json', 'ed25519.py',
+             'pypdf-7.1.0-py3-none-any.whl')
+    files = {n: (HERE / n).read_bytes() for n in names}
     claims, spec = json.loads(files['claims.json']), json.loads(files['published.json'])
+    servers = json.loads(files['roughtime-servers.json'])['servers']
+    inputs = hashlib.sha256(b''.join(hashlib.sha256(files[n]).digest() for n in names)).digest()
+    blind = os.urandom(32)
     fetch = Fetcher()
-    r = {'schema': 'dsmack-sources-review/1', 'started': stamp(),
-         'task': {'claims_sha256': sha(files['claims.json']), 'published_sha256': sha(files['published.json']),
-                  'review_py_sha256': sha(files['review.py']), 'python': sys.version, 'openssl': ssl.OPENSSL_VERSION,
-                  'user_agent': UA, 'max_body_bytes': MAX_BODY, 'timeout_s': TIMEOUT}}
+    r = {'schema': 'dsmack-sources-review/2', 'started': stamp(),
+         'task': {'files_sha256': {n: sha(files[n]) for n in names}, 'inputs_sha256': inputs.hex(),
+                  'python': sys.version, 'openssl': ssl.OPENSSL_VERSION,
+                  'user_agent': UA, 'max_body_bytes': MAX_BODY, 'timeout_s': TIMEOUT},
+         'time': {'guest_clock': 'started and finished are the guest clock, which the host sets',
+                  'roughtime_start_seed': 'sha256 over the sha256 digests of roughtime_start_files in that order, then the blind',
+                  'roughtime_start_files': list(names), 'roughtime_start_blind': blind.hex(),
+                  'roughtime_end_seed': 'sha256 of the canonical report with time.roughtime_end removed'}}
+    r['time']['roughtime_start'] = roughtime_round(servers, b'start', inputs + blind)
     r['claims'] = review_claims(claims, fetch)
     r['measurements'], live_csv = measure(spec, fetch, a.work)
-    r['finished'] = stamp()
     r['fetches'] = fetch.records
+    r['time']['tls_date_headers'] = tls_date_window(fetch.records)
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode='w') as t:
         for h in sorted(fetch.bodies):
@@ -383,9 +542,11 @@ def main():
     if live_csv is not None:
         (a.out / 'live-daily').write_bytes(live_csv)
         r['artifacts']['live-daily'] = sha(live_csv)
+    r['finished'] = stamp()
+    r['time']['roughtime_end'] = roughtime_round(servers, b'end', hashlib.sha256(canon(r)).digest())
     report = canon(r)
-    summary = summarize(r).encode()
     (a.out / 'report').write_bytes(report)
+    summary = summarize(r).encode()
     (a.out / 'summary').write_bytes(summary)
     sys.stdout.write(summary.decode())
     if a.attest:

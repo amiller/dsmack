@@ -59,6 +59,11 @@
     {"note": 43, "kind": "count", "series": "providers", "published": 124},
     {"note": 43, "kind": "absent", "names": ["tinfoil", "privatemode", "confer", "maple"], "published": 0, "published_as": "none of Tinfoil, Privatemode, Confer or Maple is on the list"}
   ],
+  "model_counts": [
+    {"note": 2, "slug": "atlas-cloud", "published": 0, "published_as": "OpenRouter page showed \"0 models\""},
+    {"note": 2, "slug": "gmicloud", "published": 0, "published_as": "OpenRouter page showed \"0 models\""},
+    {"note": 2, "slug": "phala", "published": 0, "published_as": "OpenRouter page showed \"0 models\""}
+  ],
   "observations": [
     {"note": 2, "kind": "listed", "slugs": ["atlas-cloud", "gmicloud", "phala"]},
     {"note": 2, "kind": "daily", "series": ["atlas-cloud", "gmicloud", "phala"], "from": "2026-11-15", "to": "9999-12-31", "scale": 1e9}

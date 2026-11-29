@@ -4,16 +4,34 @@ import json
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parents[1]/'base-vm/browser-sandbox-v1/source/runner-content/lib/dsmack_compose_contract')]
 import review
+import roughtime
 
 
 def test_quote_normalisation():
     body = '<p>We&#8217;re now  testing <b>Private\nInference</b></p> {"t":"a \\u201csmall\\u201d group"}'.encode()
     v = [('u', 'u', review.variants(body))]
-    assert review.find_quote("We're now testing Private Inference", v)['where'][0]['variant'] == 'tags-stripped'
-    assert review.find_quote('a "small" group', v)['found']
-    assert not review.find_quote('a big group', v)['found']
+    w = review.find_quote("We're now testing Private Inference", v, v)
+    assert w['found_in'] == 'note' and w['where'][0]['variant'] == 'tags-stripped'
+    assert review.find_quote('a "small" group', v, v)['found']
+    assert not review.find_quote('a big group', v, v)['found']
+
+
+def test_search_falls_through_to_other_notes_and_gives_context():
+    own = [('a', 'a', review.variants(b'Nothing here.'))]
+    other = [('b', 'b', review.variants(b'First sentence. He found it while building a client. Then more.'))]
+    w = review.find_quote('while building', own, own + other)
+    assert w['found_in'] == 'post' and w['where'][0]['url'] == 'b'
+    assert w['where'][0]['context'] == 'He found it while building a client.'
+
+
+def test_roughtime_message_roundtrip():
+    tags = {b'NONC': bytes(32), b'VER\x00': b'\x01\x00\x00\x00', b'ZZZZ': bytes(8)}
+    assert roughtime.decode(roughtime.encode(tags)) == tags
+    req = roughtime.request(bytes(32), bytes(32))
+    assert len(req) == 1036 and req[:8] == b'ROUGHTIM'
 
 
 def test_alternates_and_post_time():
@@ -38,3 +56,17 @@ def test_figures():
     r = review.evaluate(spec, rows.encode(), {'data': [{'name': 'Phala', 'slug': 'phala'}]}, phala)
     assert [f['match'] for f in r['figures']] == [True, True, True, False, True, True]
     assert r['figures'][3]['recomputed'] is None
+
+
+def test_roughtime_recorded_replies_verify_and_tamper_fails():
+    for x in json.loads((HERE/'testdata/roughtime-replies.json').read_bytes()):
+        req, rep = (__import__('base64').b64decode(x[k]) for k in ('request', 'reply'))
+        key, nonce = __import__('base64').b64decode(x['public_key']), bytes.fromhex(x['nonce'])
+        assert roughtime.check(req, rep, key, nonce)['midp'] > 1.79e9
+        bad = bytearray(rep)
+        bad[-1] ^= 1
+        try:
+            roughtime.check(req, bytes(bad), key, nonce)
+            raise AssertionError('tampered reply verified')
+        except (ValueError, KeyError):
+            pass

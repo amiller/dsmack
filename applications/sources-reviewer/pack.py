@@ -5,8 +5,9 @@ pack.py image --builder BUILDER --out DIR       linux/arm64 OCI layout, timestam
 pack.py workload --image DIR --base BASE --out DIR
 
 BASE is a guest image bundle (Image, initramfs.cpio.gz, rootfs.squashfs.verity, metadata.json, sha256sum.txt).
-The image holds review.py, claims.json and published.json, so the manifest's image digest commits to all three.
-One service, `reviewer`, may reach public IPv4 on 443 and gvproxy's resolver, and nothing else.
+The image holds review.py, roughtime.py, claims.json, published.json, roughtime-servers.json, dsmack's ed25519.py and the
+pinned pypdf wheel, so the manifest's image digest commits to all of them.
+One service, `reviewer`, may reach public IPv4 on TCP 443 and UDP 2002/2003 (Roughtime), and gvproxy's resolver.
 """
 import argparse
 import hashlib
@@ -31,6 +32,8 @@ RUNNER = {'compose_tool': {'name': 'docker-compose', 'version': '2.26.1-4'}, 'co
 NOT_PUBLIC = ['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12',
               '192.0.0.0/24', '192.168.0.0/16', '198.18.0.0/15', '224.0.0.0/3']
 GVPROXY_DNS = '192.168.127.1/32'
+ROUGHTIME_PORTS = [2002, 2003]  # the UDP ports of the pinned servers in roughtime-servers.json
+CONTRACT = ROOT/'base-vm/browser-sandbox-v1/source/runner-content/lib/dsmack_compose_contract'
 
 
 def canonical(value):
@@ -55,7 +58,7 @@ def public_ipv4():
 def image(args):
     args.out.mkdir()
     subprocess.run(['docker', 'buildx', 'build', '--builder', args.builder, '--platform', 'linux/arm64',
-                    '--provenance=false', '--sbom=false',
+                    '--provenance=false', '--sbom=false', '--build-context', f'contract={CONTRACT}',
                     '--output', f'type=oci,dest={args.out/"image.tar"},rewrite-timestamp=true', str(HERE)],
                    env=os.environ | {'SOURCE_DATE_EPOCH': '0'}, check=True)
     with tarfile.open(args.out/'image.tar') as tar:
@@ -96,6 +99,7 @@ def manifest(digest, python_sha256, base):
                'volumes': ['state:/workspace/state:rw', 'artifacts:/workspace/artifacts:rw',
                            '/var/run/dstack.sock:/var/run/dstack.sock:ro']}
     egress = ([{'destination': str(n), 'protocol': 'tcp', 'port': 443} for n in public_ipv4()] +
+              [{'destination': str(n), 'protocol': 'udp', 'port': p} for p in ROUGHTIME_PORTS for n in public_ipv4()] +
               [{'destination': GVPROXY_DNS, 'protocol': p, 'port': 53} for p in ('udp', 'tcp')])
     return canonical({
         'manifest_version': 4, 'name': NAME, 'runner': RUNNER, 'base_vm': base_vm(base),
@@ -106,7 +110,7 @@ def manifest(digest, python_sha256, base):
         'runtime_inputs': {'env': {'mode': 'inject'}, 'stdin': {'max_bytes': 0, 'mode': 'none'},
                            'user_config': {'max_bytes': 0, 'mode': 'none'}},
         'network': {'mode': 'nat', 'listen_ports': [], 'egress': egress},
-        'limits': {'output_max_bytes': 64 << 20, 'timeout_s': 1500, 'workspace_max_bytes': 256 << 20},
+        'limits': {'output_max_bytes': 64 << 20, 'timeout_s': 2400, 'workspace_max_bytes': 256 << 20},
         'outputs': {'completion_service': 'reviewer', 'capture': ['stdout', 'stderr'],
                     'artifacts': [{'name': n, 'path': '/workspace/artifacts/' + n} for n in ARTIFACTS]}})
 

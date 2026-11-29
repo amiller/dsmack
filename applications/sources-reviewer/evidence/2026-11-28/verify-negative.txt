@@ -1,0 +1,8 @@
+== wrong cdhash
+verifier.core.Reject: cdhash_policy_failed
+== wrong os image
+verifier.core.Reject: Attest is not for this image
+== edited summary
+verifier.core.Reject: report_data does not bind this report and summary
+== edited bodies
+verifier.core.Reject: artifact does not match the report: bodies

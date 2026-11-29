@@ -44,7 +44,7 @@ python3 ../compute-node/pool_mac_run.py RUNNER RUN 1500 mini-4096-1   # on the M
 ```
 
 The image build is reproducible: with buildkit v0.33.1, rebuilding from this directory gives the digest in the
-compose manifest (`COPY --chmod=0644` keeps the checkout's umask out of the layer). The service may reach public IPv4 on port 443 and gvproxy's resolver, and nothing else.
+compose manifest (`COPY --chmod=0755` keeps the checkout's umask out of the layer). The service may reach public IPv4 on port 443 and gvproxy's resolver, and nothing else.
 
 ## Verify
 

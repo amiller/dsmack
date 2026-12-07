@@ -6,6 +6,7 @@ const load = async (path) => JSON.parse(await Deno.readTextFile(new URL(path, im
 const reports = {
   f571e5da: await load("../private-agent-web/test-fixtures/near/report.json"),
   c579aade: await load("./fixtures/near-report-20261104.json"),
+  "9be55a2d": await load("./fixtures/near-report-20261207.json"),
 };
 const compose = (a) => (typeof a.info.tcb_info === "string" ? JSON.parse(a.info.tcb_info) : a.info.tcb_info).app_compose;
 const attestations = (r) => [["gateway", r.gateway_attestation], ...r.model_attestations.map((m) => ["model", m])];

@@ -65,6 +65,24 @@ class DstackAppCompose(unittest.TestCase):
                                   run=lambda *a, **kw: (0, json.dumps(rendered).encode(), b""))
         self.assertEqual(parser_validate(control, lowered, lowered["project_name"]), {"services": ["worker"]})
 
+    def test_file_slot_validates_and_mounts(self):
+        doc = json.loads(COMPOSE)
+        doc["services"]["worker"]["volumes"] = ["corpus:/workspace/inputs/corpus.bin:ro"]
+        slot = {"slot": "corpus", "target": "/workspace/inputs/corpus.bin", "max_bytes": 1 << 20, "mode": "ro",
+                "required": True, "audience": "workload"}
+        manifest, summary = validate_manifest_bytes(app_compose(
+            docker_compose_file=json.dumps(doc), dsmack=dict(DSMACK, allowed_files=[slot])))
+        lowered = lower(manifest, summary["manifest_sha256"], daemon_endpoint="unix:///run/d.sock", run_id="r" * 32,
+                        workspace_host_dir="/w")
+        rendered = json.loads(render_compose_file(manifest, lowered))
+        mount = next(v for v in rendered["services"]["worker"]["volumes"] if v["target"] == "/workspace/inputs/corpus.bin")
+        self.assertEqual((mount["source"], mount["read_only"]), ("/w/inputs/corpus.bin", True))
+        from types import SimpleNamespace
+        from dsmack_compose_runner.lifecycle import parser_validate
+        control = SimpleNamespace(project_dir="/ctl", control_dir="/ctl",
+                                  run=lambda *a, **kw: (0, json.dumps(rendered).encode(), b""))
+        self.assertEqual(parser_validate(control, lowered, lowered["project_name"]), {"services": ["worker"]})
+
     def test_registry_named_images_pull_from_the_guest_publisher(self):
         raw = app_compose()
         manifest, summary = validate_manifest_bytes(raw)
@@ -169,6 +187,18 @@ class DevSessionProfile(unittest.TestCase):
         self.assertTrue(any(v["target"] == "/var/run/dstack.sock" for v in self.service["volumes"]))
         self.service["security_opt"] = [o.replace("no-new-privileges:", "no-new-privileges=") for o in self.service["security_opt"]]
         self.assertEqual(self.validate(), {"services": ["worker"]})
+
+    def test_dev_session_memory_and_workspace_follow_the_manifest(self):
+        self.assertEqual(self.service["mem_limit"], DSMACK["base_vm"]["memory_mb"] << 20)
+        self.assertEqual(self.service["tmpfs"], ["/workspace:rw,nosuid,nodev,size=%d,uid=1000,gid=1000,mode=0700"
+                                                 % DSMACK["limits"]["workspace_max_bytes"]])
+        self.service["mem_limit"] = str(self.service["mem_limit"])
+        self.assertEqual(self.validate(), {"services": ["worker"]})
+        from dsmack_compose_runner.errors import RunnerError
+        self.service["mem_limit"] = str((DSMACK["base_vm"]["memory_mb"] << 20) + 1)
+        with self.assertRaises(RunnerError) as failure:
+            self.validate()
+        self.assertEqual(failure.exception.code, "config-browser-preset-drift")
 
     def test_dev_session_refuses_credential_broker(self):
         m = json.loads(self.raw)

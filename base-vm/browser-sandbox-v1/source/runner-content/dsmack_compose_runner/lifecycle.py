@@ -128,7 +128,7 @@ def parser_validate(control, lowered, project_name: str) -> dict:
         if lowered.get("security_profiles", {}).get(name):
             from dsmack_compose_contract.security import validate_normalized
             try:
-                validate_normalized(service, profile)
+                validate_normalized(service, profile, lowered["profile_limits"])
                 expected_mounts = sorted((m["source"], m["target"], m["mode"] == "ro")
                                          for m in lowered["mounts_by_service"][name]["mounts"])
                 actual_mounts = sorted((m.get("source"), m.get("target"), m.get("read_only", False))
@@ -147,7 +147,7 @@ def parser_validate(control, lowered, project_name: str) -> dict:
                 "%s/%s.sock" % (AGENT_SOCKET_DIR, name),
                 AGENT_SOCKET_TARGET if profile == AGENT_PROFILE else "/var/run/dstack.sock", True)
             resolv = (source, volume.get("target"), volume.get("read_only")) == (GUEST_RESOLV_CONF, "/etc/resolv.conf", True)
-            runtime = any(m["slot"] in ("runtime", "engine") and
+            runtime = any(m.get("slot") in ("runtime", "engine") and
                           (source, volume.get("target"), volume.get("read_only", False)) ==
                           (m["source"], m["target"], m["mode"] == "ro")
                           for m in lowered["mounts_by_service"][name]["mounts"])

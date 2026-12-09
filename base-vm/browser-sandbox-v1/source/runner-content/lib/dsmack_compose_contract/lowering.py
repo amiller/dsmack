@@ -44,6 +44,7 @@ from .manifest import (
     DSMACK_RUNTIME_VOLUMES,
     DEFAULT_USER_CONFIG_TARGET,
     INPUTS_ROOT,
+    _effective_limits,
     RUN_ID_RE,
     SHARED_ROOT,
     STATE_ROOT,
@@ -126,6 +127,9 @@ def lower(
 
     return {
         "security_profiles": security_profiles,
+        # dev-session-v1 takes its memory limit and /workspace size from the measured manifest.
+        "profile_limits": {"memory_bytes": manifest["base_vm"]["memory_mb"] << 20,
+                           "workspace_max_bytes": _effective_limits(manifest)["workspace_max_bytes"]},
         "argv_by_service": _lower_argv_by_service(manifest),
         "compose_argv": compose_argv,
         "completion_service": completion_service,
@@ -541,7 +545,7 @@ def render_compose_file(manifest, lowered, workload_env=None):
         if lowered.get("security_profiles", {}).get(service_name):
             from .security import preset_fields
             try:
-                gen_service.update(preset_fields(lowered["security_profiles"][service_name]))
+                gen_service.update(preset_fields(lowered["security_profiles"][service_name], lowered["profile_limits"]))
             except (ValueError, OSError) as exc:
                 raise LoweringError("browser policy refused: %s" % exc) from None
         if lowered["network_mode"] is not None:

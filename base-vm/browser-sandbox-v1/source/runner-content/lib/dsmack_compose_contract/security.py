@@ -37,7 +37,7 @@ def service_user(profile):
     return '0:0' if profile == AGENT_PROFILE else '1000:1000'
 
 
-def preset_fields(profile=PROFILE):
+def preset_fields(profile=PROFILE, limits=None):
     if profile == AGENT_PROFILE:
         return {
             'user': service_user(profile),
@@ -55,10 +55,10 @@ def preset_fields(profile=PROFILE):
             'cap_drop': ['ALL'],
             'cap_add': [],
             'security_opt': ['no-new-privileges:true', 'seccomp:' + POLICY_DIR + profile + '.json', 'systempaths=unconfined'],
-            'tmpfs': ['/workspace:rw,nosuid,nodev,size=268435456,uid=1000,gid=1000,mode=0700'],
+            'tmpfs': ['/workspace:rw,nosuid,nodev,size=%d,uid=1000,gid=1000,mode=0700' % limits['workspace_max_bytes']],
             'shm_size': 67108864,
             'pids_limit': 1024,
-            'mem_limit': 2147483648,
+            'mem_limit': limits['memory_bytes'],
         }
     verify_policy()
     return {
@@ -92,9 +92,9 @@ def require_selection(service, manifest):
     return profile
 
 
-def validate_normalized(service, profile=PROFILE):
+def validate_normalized(service, profile=PROFILE, limits=None):
     """Validate Docker Compose normalized values, never caller declarations."""
-    fields = preset_fields(profile)
+    fields = preset_fields(profile, limits)
     for name in ('cap_drop', 'cap_add'):
         if sorted(service.get(name) or []) != sorted(fields[name]):
             raise ValueError('browser normalized capability drift')

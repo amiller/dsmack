@@ -1,0 +1,119 @@
+Sources review, 2026-11-29T02:46:38.583Z to 2026-11-29T02:51:33.502Z by the guest clock (set by the host, UTC)
+Server time carried inside verified TLS (HTTP Date headers, 687 responses from 19 hosts): 2026-11-29T02:46:54Z (arstechnica.com) to 2026-11-29T02:51:32Z (openrouter.ai)
+Roughtime at start: 3 of 4 pinned servers gave a reply that verifies: int08h-Roughtime 2026-11-29T02:46:54Z (radius 5s), roughtime.se 2026-11-29T02:46:54Z (radius 1s), time.txryan.com 2026-11-29T02:46:54Z (radius 3s); Cloudflare-Roughtime-2: TimeoutError: timed out
+Roughtime at end: 3 of 4 pinned servers gave a reply that verifies: int08h-Roughtime 2026-11-29T02:51:48Z (radius 5s), roughtime.se 2026-11-29T02:51:48Z (radius 1s), time.txryan.com 2026-11-29T02:51:49Z (radius 3s); Cloudflare-Roughtime-2: TimeoutError: timed out
+files: claims.json 756a7ca763b08fe0, published.json 0f50cb32b33f3c41, review.py 008d7fd96778e2dc, roughtime.py 065370f942843b4d, roughtime-servers.json 7118bf6778391f0b, ed25519.py 0a5d0b36f759cee5, pypdf-7.1.0-py3-none-any.whl 47cca6b24bdcf4c4
+59 claim URLs: 59 returned HTTP 200 (after redirects). 687 requests in all: 687 HTTP 200, 0 other status, 0 with no response.
+Quotes found: 29 of 29.
+
+note 1: https://arstechnica.com/security/2026/11/a-leaky-ai-supply-chain-is-exposing-secret-user-data-at-an-alarming-rate/ 200, https://www.dragos.com/blog/ai-supply-chain-security-canary-tokens 200
+note 2: https://x.com/JordanNanos/status/2124348628659785842 200 (x-syndication 200), https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter 200
+    quote found in another note's source https://openrouter.ai/provider/phala (tags-stripped): '0 models'
+      context: ...earch ⌘ K Models Rankings Ori Docs Chat Chat Pricing Dashboard Talk to sales Sign in Sign up Sign Up Phala Browse models provided by Phala ( Terms of Service ) 0 models Tokens processed on OpenRouter No active models Phala has no models available on OpenRouter right now.
+note 3: https://openrouter.ai/api/v1/providers 200, https://openrouter.ai/rankings 200, https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter 200
+note 4: https://x.com/sama/status/2125638790593274259 200 (x-syndication 200)
+    quote found in this note's source https://x.com/sama/status/2125638790593274259 (tags-stripped): "We're now testing Private Inference"
+      context: Sam Altman on X: "We're now testing Private Inference, our latest offering as part of OpenAI Private Intelligence, with a small group of customers.
+    quote found in this note's source https://x.com/sama/status/2125638790593274259 (tags-stripped): 'a small group of customers'
+      context: Sam Altman on X: "We're now testing Private Inference, our latest offering as part of OpenAI Private Intelligence, with a small group of customers.
+note 5: https://openaiassets.blob.core.windows.net/$web/pdf/c7284810-2252-462f-803e-075b0c95bccb/psp-whitepaper.pdf 200
+    quote found in this note's source https://openaiassets.blob.core.windows.net/$web/pdf/c7284810-2252-462f-803e-075b0c95bccb/psp-whitepaper.pdf (pdf-text): 'Private Safety Processing Overview'
+      context: Private Safety Processing Overview Technical White Paper Published October 26, 2026 Table of Contents 01 Introduction 02 Zero Data Retention with Private Safety Processing 03 Our Principles 04 A...
+note 6: https://www.anthropic.com/research/confidential-inference-trusted-vms 200
+    quote found in this note's source https://www.anthropic.com/research/confidential-inference-trusted-vms (tags-stripped): 'Confidential Inference via Trusted Virtual Machines'
+      context: Confidential Inference via trusted VMs \ Anthropic Skip to main content News Research Policy Commitments Company Try Claude 01 Inference service Confidential Inference via Trusted Virtual Machines Read the paper 01 Inference service 02 Trusted environment 03 Future directions 04 Conclusions Published Jun 18, 2025 Team Engineering Topics Privacy Cybersecu...
+note 7: https://openrouter.ai/provider/phala 200, https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter 200
+note 8: https://x.com/PhalaNetwork/status/2114049810554822902 200 (x-syndication 200), https://openrouter.ai/provider/phala 200, https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter 200
+    quote found in this note's source https://x.com/PhalaNetwork/status/2114049810554822902 (tags-stripped): '186.42 billion tokens over the past 24 hours'
+      context: Phala on X: "Phala Confidential AI: 186.42 billion tokens over the past 24 hours.
+note 9: https://phala.com/posts/phala-november-detailed-incident-report 200
+note 10: https://github.com/Dstack-TEE/private-ai-gateway/issues/119 200
+    quote found in this note's source https://github.com/Dstack-TEE/private-ai-gateway/issues/119 (tags-stripped): 'runs a dev image (is_dev: true)'
+      context: Attestation doesn't bind login material: the serving CVM runs a dev image (is_dev: true) and provisions root authorized_keys from unmeasured user_config · Issue #119 · Dstack-TEE/private-ai-gateway · GitHub Skip to content Navigation Menu Sign in P...
+    quote found in this note's source https://github.com/Dstack-TEE/private-ai-gateway/issues/119 (tags-stripped): 'the production nologin image on every replica I can observe'
+      context: From outside, as of 2026-09-08, I can verify: the production nologin image on every replica I can observe ( os-image-hash = bd369a8c… , whose self-verifying bundle says is_dev: false ) across api.redpill.ai , tee.redpill.ai , inference.phala.com and Venice's endpoi...
+note 11: https://github.com/elimisteve 200, https://github.com/Dstack-TEE/private-ai-gateway/issues/184 200
+    quote found in another note's source https://github.com/Dstack-TEE/private-ai-gateway/issues/119 (tags-stripped): 'while building a third-party ACI client'
+      context: I encountered this while building a third-party ACI client.
+note 12: https://github.com/amiller/devproof-audits-guide/blob/f45f9cd/case-studies/redpill-federated-inference/DEVPROOF-REPORT.md 200 (github-raw 200), https://github.com/amiller/devproof-audits-guide/blob/8c38f332ebbdd040fce03acf20b3fa782a348daf/case-studies/redpill-federated-inference/fleet-inventory.md#L23-L48 200 (github-raw 200)
+note 13: https://near.ai/blog/security-incident-report-sglang-vulnerability 200
+    quote found in this note's source https://near.ai/blog/security-incident-report-sglang-vulnerability (tags-stripped): 'exploited a remote code execution vulnerability in SGLang'
+      context: What was affected The unauthorized party exploited a remote code execution vulnerability in SGLang, the open-source inference engine running on our servers.
+note 14: https://github.com/advisories/GHSA-9w53-xr52-mwgj 200
+note 15: https://github.com/nearai/cvm-compose-files/blob/132912c5a119d6011e73c98ec2b23f806c2411cc/prod/GLM-5.3-Flash-SGL-TP4-W4AFP8.yaml#L86-L123 200 (github-raw 200), https://github.com/nearai/cvm-compose-files/blob/ab7eeee2e3b480d4f5644d7988586e8f5765a969/docs/glm53-v13-admin-key.md#L9-L10 200 (github-raw 200)
+    quote found in this note's source https://github.com/nearai/cvm-compose-files/blob/ab7eeee2e3b480d4f5644d7988586e8f5765a969/docs/glm53-v13-admin-key.md (tags-stripped): 'Our engines run with no --api-key and no --admin-api-key'
+      context: Our engines run with no --api-key and no --admin-api-key , so every admin endpoint is open to anything that can reach :8000 .
+note 16: https://github.com/nearai/cvm-compose-files/commit/912c8a3dec3751671f7d04e44a225a88e02a9671 200, https://github.com/nearai/inference-proxy/pull/342 200, https://github.com/nearai/cvm-compose-files/commit/ab7eeee2e3b480d4f5644d7988586e8f5765a969 200
+note 17: https://hackenproof.com/companies/near 200
+note 18: https://github.com/teemoonai/audits/blob/a659360f6ac8504919c292625398b71ca10ce5dc/images/docker.io/lmsysorg/sglang/sha256-1c64fde976bdf0d56474a30bccbcfc19667e5b3ab34c826a534c9d6aaca41212.md#L141-L160 200 (github-raw 200), https://github.com/teemoonai/audits/blob/39eed56271dda69ea0efc9e45056635f2c749843/incidents/2026-11-06-nearai-sglang.md#L107 200 (github-raw 200)
+    quote found in this note's source https://github.com/teemoonai/audits/blob/39eed56271dda69ea0efc9e45056635f2c749843/incidents/2026-11-06-nearai-sglang.md (tags-stripped): 'recorded the open door and missed both steps of the chain'
+      context: Measured against this incident, they recorded the open door and missed both steps of the chain.
+note 19: https://github.com/teemoonai/audits/blob/main/incidents/2026-11-06-nearai-sglang.md 200 (github-raw 200)
+    quote found in this note's source https://github.com/teemoonai/audits/blob/main/incidents/2026-11-06-nearai-sglang.md (tags-stripped): 'recorded the open door and missed both steps of the chain'
+      context: Measured against this incident, they recorded the open door and missed both steps of the chain.
+note 20: https://kendell.dev/blog/venicewrapper/ 200
+    quote found in this note's source https://kendell.dev/blog/venicewrapper/ (tags-stripped): 'Venice is a DeepInfra+ wrapper'
+      context: Venice is a DeepInfra+ wrapper Venice is a DeepInfra+ wrapper November 25, 2026 Summary Venice says its "private" models are self-hosted, but it provably wraps DeepInfra, Fireworks, Baseten,...
+    quote found in this note's source https://kendell.dev/blog/venicewrapper/ (tags-stripped): 'Venice and Phala can read your end-to-end encrypted prompts if they want to'
+      context: Its encryption is mostly for show: the "encrypted" browser storage keeps its key right next to the data, and Venice and Phala can read your end-to-end encrypted prompts if they want to.
+note 21: https://github.com/veniceai/api-docs/blob/28d57570565f7cb70e91a982b3ef5d0befb7c942/guides/features/tee-e2ee-models.mdx?plain=1#L182 200 (github-raw 200), https://github.com/veniceai/api-docs/blob/28d57570565f7cb70e91a982b3ef5d0befb7c942/guides/features/tee-e2ee-models.mdx?plain=1#L553-L555 200 (github-raw 200), https://github.com/Dstack-TEE/private-ai-gateway/blob/9f3e693befca172c0672fc3af551cab253570540/src/http/app/handlers.rs#L883-L888 200 (github-raw 200)
+note 22: https://kendell.dev/_astro/_e2ee-interception.3SX09GMt.md 200
+    quote found in this note's source https://kendell.dev/_astro/_e2ee-interception.3SX09GMt.md (tags-stripped): "Whoever runs Venice's API can read the replies and inject messages"
+      context: Short version, for Venice's E2EE models that are routed through Phala's gateway (the `-p` models): - **Whoever runs Venice's API can read the replies and inject messages, and the user gets no warning.** Venice's API sits between the user and Phala's TEE, outside the TEE.
+note 23: https://github.com/nearai/cloud-api/issues/1061 200
+    quote found in this note's source https://github.com/nearai/cloud-api/issues/1061 (tags-stripped): 'E2EE: authenticate the client response key in the request'
+      context: E2EE: authenticate the client response key in the request · Issue #1061 · nearai/cloud-api · GitHub Skip to content Navigation Menu Sign in Products Platform GitHub Repository hosting, code review, and collaboration C...
+note 24: https://github.com/amiller/devproof-audits-guide/blob/4320d9da971f647abceb4f4b1e3f73b545f568a9/case-studies/venice-private-inference/DEVPROOF-REPORT.md#L26 200 (github-raw 200), https://github.com/jooray/venice-e2ee-proxy/blob/4307e9d2e3908c587fbd0de5e241a8f234d33f41/docs/SECURITY-AUDIT.md#L270-L272 200 (github-raw 200), https://juraj.bednar.io/blog/2026/08/11/hardverova-atestacia-na-end-to-end-sifrovanu-ai-inferenciu/ 200, https://github.com/13rac1/teep/blob/6ed6a9fd98dcab3e01742aec9ee1b824f29a8755/docs/audit_prompts/gateway_inference/08_e2ee.md#L70 200 (github-raw 200), https://github.com/13rac1/teep/blob/6548996bb53ffa74e05d2b2f52e71534d1650149/docs/attestation_gaps/aci_gateway.md#L48-L50 200 (github-raw 200)
+    quote found in this note's source https://github.com/amiller/devproof-audits-guide/blob/4320d9da971f647abceb4f4b1e3f73b545f568a9/case-studies/venice-private-inference/DEVPROOF-REPORT.md (tags-stripped): 'Venice does not see plaintext on the E2EE path'
+      context: The gateway is transparent — Venice does not see plaintext on the E2EE path, so this is not a re-encryption backdoor.
+    quote found in this note's source https://github.com/jooray/venice-e2ee-proxy/blob/4307e9d2e3908c587fbd0de5e241a8f234d33f41/docs/SECURITY-AUDIT.md (tags-stripped): 'I found no vulnerability in the proxy or library that breaks E2EE confidentiality'
+      context: I found no vulnerability in the proxy or library that breaks E2EE confidentiality.
+    quote found in this note's source https://github.com/13rac1/teep/blob/6ed6a9fd98dcab3e01742aec9ee1b824f29a8755/docs/audit_prompts/gateway_inference/08_e2ee.md (tags-stripped): 'whether additional authenticated data (AAD) is used'
+      context: ...d during decryption (GCM provides AEAD — verify tag verification is not skipped), that decryption failure is a hard error (not silently degraded to plaintext), whether additional authenticated data (AAD) is used in the AEAD construction.
+    quote found in this note's source https://github.com/13rac1/teep/blob/6548996bb53ffa74e05d2b2f52e71534d1650149/docs/attestation_gaps/aci_gateway.md (tags-stripped): 'relay the encrypted content but cannot read it'
+      context: Venice's servers relay the encrypted content but cannot read it.
+note 25: https://x.com/ErikVoorhees/status/2125823429370941902 200 (x-syndication 200), https://kendell.dev/_astro/_e2ee-interception.3SX09GMt.md 200
+    quote found in this note's source https://x.com/ErikVoorhees/status/2125823429370941902 (tags-stripped): 'There has been no demonstrated vulnerability.'
+      context: There has been no demonstrated vulnerability. If you suspect a vulnerability in either Phala or Near E2EE/TEE GPU pathways, please disclose it through proper channels.
+note 26: https://x.com/ErikVoorhees/status/2125831225734578618 200 (x-syndication 200)
+    quote found in this note's source https://x.com/ErikVoorhees/status/2125831225734578618 (tags-stripped): 'a marketing video not a responsible disclosure'
+      context: Erik Voorhees on X: "@KTibow This is a marketing video not a responsible disclosure.
+note 27: https://github.com/nearai/inference-proxy/pull/394 200
+    quote found in this note's source https://github.com/nearai/inference-proxy/pull/394 (tags-stripped): 'Retire E2EE v1 and v2 field encryption'
+      context: Retire E2EE v1 and v2 field encryption by hanakannzashi · Pull Request #394 · nearai/inference-proxy · GitHub Skip to content Navigation Menu Sign in Products Platform GitHub Repository hosting, cod...
+note 28: https://github.com/Dstack-TEE/private-ai-gateway/pull/657 200
+    quote found in this note's source https://github.com/Dstack-TEE/private-ai-gateway/pull/657 (tags-stripped): 'Add E2EE v2.1, a TypeScript client, and a migration guide'
+      context: Add E2EE v2.1, a TypeScript client, and a migration guide by h4x3rotab · Pull Request #657 · Dstack-TEE/private-ai-gateway · GitHub Skip to content Navigation Menu Sign in Products Platform GitHub Repository hosting,...
+    quote found in this note's source https://github.com/Dstack-TEE/private-ai-gateway/pull/657 (tags-stripped): 'swap X-Client-Pub-Key to read replies'
+      context: ...x3rotab commented Nov 27, 2026 Copy link Copy Markdown Contributor E2EE v2 and the legacy X-Signing-Algo scheme let anything between the client and the gateway swap X-Client-Pub-Key to read replies and add messages encrypted to the public service key.
+    quote found in this note's source https://github.com/Dstack-TEE/private-ai-gateway/pull/657 (tags-stripped): 'for teams running an API in front of the gateway'
+      context: Migration guide for teams running an API in front of the gateway, plus a runnable example and test vectors reproduced by Python, Rust, and TypeScript.
+note 29: https://github.com/veniceai/api-docs/pull/937 200, https://github.com/veniceai/api-docs/pull/938 200, https://github.com/veniceai/api-docs/pull/939 200
+note 30: https://x.com/KTibow/status/2125766657213939943 200 (x-syndication 200), https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/prices 200
+note 31: https://github.com/amiller/devproof-audits-guide 200, https://x.com/socrates1024/status/2053562177118720510 200 (x-syndication 200)
+note 32: https://zoan.space/llm-verification/venice.html#timeline 200, https://news.ycombinator.com/item?id=50661337 200
+    quote found in this note's source https://zoan.space/llm-verification/venice.html (tags-stripped): 'self-hosted'
+      context: ...938) Rewrites hermes-agent.mdx , openclaw-bot.mdx , models/methodology.mdx , venice.ai/llms.txt and docs.venice.ai/llms.txt from "run on Venice's GPU fleet" / "self-hosted" to "zero data retention on Venice-controlled GPUs or partner infrastructure".
+note 33: https://maple.ai/privacy-timeline 200, https://maple.ai/privacy-timeline/data.json 200
+note 34: https://amiller.github.io/awesome-private-inference/evidence.html 200
+note 35: https://kendell.dev/blog/venicewrapper/ 200
+    quote found in this note's source https://kendell.dev/blog/venicewrapper/ (tags-stripped): 'a grant from OpenRouter helped with the research'
+      context: ...but a Phala server with no GPU that passes it to whatever provider Phala picks : Full technical explanation, with every claim linked to code Disclosures While a grant from OpenRouter helped with the research here and I work for an employer who would prefer to go unnamed, this post does not represent or reflect anyone else's opinion - it is simply research I am publ...
+note 36: no URLs
+note 37: https://x.com/anthonyronning/status/2126336925376409828 200 (x-syndication 200)
+note 38: https://x.com/bgmshana/status/2126063573583663356 200 (x-syndication 200)
+note 39: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter 200
+note 40: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter 200
+note 41: https://api.chutes.ai/invocations/stats/llm 200, https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/chutes 200
+note 42: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter 200
+note 43: https://github.com/safehivemind/blogs/tree/b947e3c643cefb20d2a85753a7bd561b8ba5384d/private-inference-november-2026/openrouter 200
+
+archive data: 45 of 47 published figures recomputed to the same rounded value; output CSV byte-identical to the published daily_by_provider.csv
+  note 40 avg near-ai 2026-11-13..2026-11-13: published 32, recomputed 31.0 (unrounded 31.4703)
+  note 40 avg near-ai 2026-11-14..2026-11-14: published 33, recomputed 32.0 (unrounded 32.4623)
+live data: 43 of 47 published figures recomputed to the same rounded value
+  note 39 avg venice 2026-11-21..2026-11-28: published 96, recomputed 99.0 (unrounded 98.5759)
+  note 39 avg chutes 2026-11-21..2026-11-28: published 8, recomputed 9.0 (unrounded 8.5161)
+  note 40 avg near-ai 2026-11-13..2026-11-13: published 32, recomputed 31.0 (unrounded 31.4703)
+  note 40 avg near-ai 2026-11-14..2026-11-14: published 33, recomputed 32.0 (unrounded 32.4623)
+OpenRouter models API (476 models, 0 endpoint lists not fetched): note 2 AtlasCloud: 0 models (published 0), note 2 GMICloud: 0 models (published 0), note 2 Phala: 0 models (published 0)

@@ -1,0 +1,31 @@
+{
+ "source": "https://raw.githubusercontent.com/cloudflare/roughtime/master/ecosystem.json",
+ "source_sha256": "e25262731aff6305ea2058250b089f1347a9ddacb3a64a271d92ed5e267753b5",
+ "fetched": "2026-11-29",
+ "servers": [
+  {
+   "name": "Cloudflare-Roughtime-2",
+   "host": "roughtime.cloudflare.com",
+   "port": 2003,
+   "public_key": "0GD7c3yP8xEc4Zl2zeuN2SlLvDVVocjsPSL8/Rl/7zg="
+  },
+  {
+   "name": "int08h-Roughtime",
+   "host": "roughtime.int08h.com",
+   "port": 2002,
+   "public_key": "AW5uAoTSTDfG5NfY1bTh08GUnOqlRb+HVhbJ3ODJvsE="
+  },
+  {
+   "name": "roughtime.se",
+   "host": "roughtime.se",
+   "port": 2002,
+   "public_key": "S3AzfZJ5CjSdkJ21ZJGbxqdYP/SoE8fXKY0+aicsehI="
+  },
+  {
+   "name": "time.txryan.com",
+   "host": "time.txryan.com",
+   "port": 2002,
+   "public_key": "iBVjxg/1j7y1+kQUTBYdTabxCppesU/07D4PMDJk2WA="
+  }
+ ]
+}

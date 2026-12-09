@@ -46,6 +46,8 @@ How the build differs from the repository's scripts:
 - The installed base's runner files are not the files on `main`; nine differ. The branch's diff
   against `main` was applied to the installed files with `patch` (it applied with line offsets and fuzz),
   and those patched files were installed. This is how the PoC image was built.
+- `source/`, including `build/assemble_leg.sh`, came from commit `ecc43c0`, the tree the PoC
+  build used; `update-runtime.py` and `update-runtime.sh` are this branch's.
 - The builder ran under rootless Docker, where `unsquashfs` cannot create the device
   nodes in `/dev`. `update-runtime.sh` ran under `fakeroot` in a builder image with that one
   package added, and without `--cpus`. The control row shows this environment reproduces the
@@ -60,7 +62,8 @@ on a Mac.
 One Mac mini, runner CDHash `0c3d3c90…` (unchanged, not re-signed), each run a 16384 MiB / 1 vCPU
 guest launched from its own directory with a local admission policy. The workload is a
 compression repack checker that wraps each submitted decoder in `bwrap --unshare-all`. Every
-run's guest attestation verifies against the image hash in its row.
+run that produced a result has a guest attestation that verifies against the image hash in its
+row; the 100,000,000-byte row produced none.
 
 | Image | Service profile | Checker | Result |
 |---|---|---|---|
@@ -68,7 +71,7 @@ run's guest attestation verifies against the image hash in its row.
 | `55a8b8e5…` | `dev-session-v1` | bwrap, `c++` wrapper with `-ffp-contract=off` | `ok=true`; 12.21 s; peak 1,947,361,280 B; `memory.max` 2147483648; `/workspace` 268435456 B |
 | `747b1614…` | `dev-session-v1` | bwrap, wrapper | `ok=true`; 11.4 s; peak 1,947,226,112 B; `memory.max` 17179869184; `/workspace` 1073741824 B |
 | `747b1614…` | `dev-session-v1`, one file slot | bwrap, wrapper | `ok=true`; an 11,534,336-byte input arrived with the sender's sha256 |
-| `747b1614…` | `dev-session-v1`, one file slot | 100,000,000-byte input | `DSMACK_SUPERVISOR_FAIL 28` before the workload starts (`pt_file_too_large`: the private transport's 16 MiB per-file cap) |
+| `747b1614…` | `dev-session-v1`, one file slot | 100,000,000-byte input on the private-input disk | `DSMACK_SUPERVISOR_FAIL 28` before the workload starts (`pt_file_too_large`: the private transport's 16 MiB per-file cap) |
 | `747b1614…` | none | no bwrap, wrapper | `ok=true`; 12.26 s; `memory.max` `max` |
 | `747b1614…` | none | unmodified, bwrap | `bwrap: No permissions to create new namespace`; `ok=false` |
 | `747b1614…` | `dev-session-v1` | unmodified, bwrap | sandbox starts; each decoder aborts with `std::bad_alloc` after about 7 minutes; 839.52 s; peak 14,856,622,080 B; `ok=false` |

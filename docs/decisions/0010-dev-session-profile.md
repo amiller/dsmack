@@ -9,7 +9,7 @@ date: 2026-11-24
 
 A dev session runs Claude Code and Codex with private login inputs. Then a build needs a container engine, and that step moves to another machine. Keeping it inside the guest would keep the source and build secrets inside the same run.
 
-A second workload needs the same calls. A checker that scores submitted code often runs that code in its own sandbox. One such checker, for a compression repack task, wraps each submitted decoder in `bwrap --unshare-all`, so that the decoder for one file cannot read the other file's package. In an unprofiled service on base `8783a3be…` it exits with `bwrap: No permissions to create new namespace` (#195). `--unshare-all` includes a network namespace. Its check peaks at 1.95 GB against the preset's 2 GiB limit, and its input is a submission of about 100 MB.
+A second workload needs the same calls. A checker that scores submitted code may run that code in its own sandbox. One such checker, for a compression repack task, wraps each submitted decoder in `bwrap --unshare-all`, so that the decoder for one file cannot read the other file's package. In an unprofiled service on base `8783a3be…` it exits with `bwrap: No permissions to create new namespace` (#195). `--unshare-all` includes a network namespace. Its check peaks at 1.95 GB against the preset's 2 GiB limit, and its input is a submission of about 100 MB.
 
 `agent-sandbox-v1` blocks the namespace and mount calls an engine needs. Masked proc paths prevent a fresh procfs mount; writable workspaces are tmpfs, which cannot back rootless overlay (`base-vm/browser-sandbox-v1/source/runner-content/dsmack_compose_runner/workspace.py:69-84`).
 
@@ -81,7 +81,7 @@ Inner image digests count only when a measured input names them. The PoC pins on
 - User namespaces expose more kernel code. Removing proc/sys masks makes uid 1000 and zero initial-namespace capabilities essential.
 - Engine storage shares scratch with dockerd; exhaustion can disrupt logs and results. The sampler currently rejects a 4 GiB disk.
 - Single-uid ownership flattening can break package installs and non-root images. Shared networking lacks inner bridge isolation; socket compatibility remains untested.
-- File-input mounts hit the existing missing-`slot` lookup bug. Dev sessions need this fixed for login inputs. This branch fixes it (#188, #189). A file still travels inside the runtime-input envelope, and the private transport refuses a member over 16 MiB (`pt_file_too_large`), so a file slot carries under 12 MiB after base64 (11 MiB measured).
+- File-input mounts hit the existing missing-`slot` lookup bug. Dev sessions need this fixed for login inputs. This branch fixes it (#188, #189). A file still travels base64 inside the runtime-input envelope. On the private-input disk the transport refuses a member over 16 MiB (`pt_file_too_large`), so a file slot carries under 12 MiB (11 MiB measured). The measured public envelope is read up to 32 MiB, and only for manifests whose services all select `browser-sandbox-v1`.
 - With the memory limit at the VM's size, the cgroup no longer stops a runaway workload first. In the unmodified checker run the decoders grew to 14.9 GB in a 16 GiB guest and stopped when the kernel refused a 25.8 GB allocation.
 
 ## Measures

@@ -9,6 +9,8 @@ date: 2026-11-24
 
 A dev session runs Claude Code and Codex with private login inputs. Then a build needs a container engine, and that step moves to another machine. Keeping it inside the guest would keep the source and build secrets inside the same run.
 
+A second workload needs the same calls. A checker that scores submitted code often runs that code in its own sandbox. One such checker, for a compression repack task, wraps each submitted decoder in `bwrap --unshare-all`, so that the decoder for one file cannot read the other file's package. In an unprofiled service on base `8783a3be…` it exits with `bwrap: No permissions to create new namespace` (#195). `--unshare-all` includes a network namespace. Its check peaks at 1.95 GB against the preset's 2 GiB limit, and its input is a submission of about 100 MB.
+
 `agent-sandbox-v1` blocks the namespace and mount calls an engine needs. Masked proc paths prevent a fresh procfs mount; writable workspaces are tmpfs, which cannot back rootless overlay (`base-vm/browser-sandbox-v1/source/runner-content/dsmack_compose_runner/workspace.py:69-84`).
 
 The per-run VM separates runs and protects the host. Its measured rootfs defines the profiles. Scratch is ext4 on encrypted vdb, mounted at `/var/lib/docker`, with a fresh, unstored key each boot (`base-vm/browser-sandbox-v1/source/guest/supervisor-dstack-trixie.sh:97-112`). Scratch is capped at 4 GiB; the result disk template is 256 MiB. VM memory and CPUs come from the manifest, checked against launch resources (`applications/compute-node/pool_mac_run.py:23-26`).
@@ -27,19 +29,21 @@ The fields are defined in `base-vm/browser-sandbox-v1/source/runner-content/lib/
 | cap_drop | ALL | ALL |
 | cap_add | none | CHOWN FOWNER DAC_OVERRIDE SETUID SETGID KILL |
 | security_opt | `no-new-privileges:true`, measured seccomp, `systempaths=unconfined` | `no-new-privileges:true`, default seccomp and masks |
-| tmpfs | `/workspace` rw,nosuid,nodev, 256 MiB, uid/gid 1000, 0700 | same |
+| tmpfs | `/workspace` rw,nosuid,nodev, `limits.workspace_max_bytes` (default 256 MiB), uid/gid 1000, 0700 | same, fixed at 256 MiB |
 | shm_size | 64 MiB | 64 MiB |
 | pids_limit | 1024 | 128 |
-| mem_limit | 2 GiB | 2 GiB |
+| mem_limit | `base_vm.memory_mb` | 2 GiB |
 | read_only root | required | required |
 | credential broker | refused | refused |
 | engine storage | rw bind at `/var/lib/dsmack-engine` | none |
+
+The two manifest-following values are lowered into `profile_limits`, and the runner compares the normalized compose against them exactly, as it does for the fixed fields. The memory limit then equals the VM's memory, which is what an unprofiled service already gets (it has no `mem_limit`). The state, artifacts and inputs mounts keep their own `limits.workspace_max_bytes` tmpfs each.
 
 The seccomp policy derives from Docker 28.1.1's default: remove the SYS_ADMIN, masked-clone, clone3→ENOSYS and CHROOT rules, then add one unconditional rule for 18 namespace/mount-related calls. This allows 17 previously refused calls and unmasks `clone`, while withholding seven SYS_ADMIN-gated calls; namespace flags remain unrestricted. The 11,713-byte policy is checked by size and sha256: `bc9b12c0526d1514aa690d34ea8e30b76dcf39b5e8205438b5f7068d9d1090e8`.
 
 Lowering supplies an `engine` slot at `/var/lib/docker/dsmack-engine/<workspace dir name>/<service>`, owned by 1000:1000 with mode 0700. It exists only for this profile. Because the bind comes from inside dockerd's root, it uses `rslave` propagation, which Docker requires. The runner checks the exact lowered mount set after normalization (`base-vm/browser-sandbox-v1/source/runner-content/dsmack_compose_runner/lifecycle.py:132-155`).
 
-The workload image must supply a rootless engine and runtime. The reference configuration uses a single uid mapping, overlay graphroot on scratch, runroot on tmpfs, and `ignore_chown_errors=true`. It uses the service's network namespace, disables inner cgroups and keyrings, and places temporary build files on scratch. Runtime state and HOME use `/workspace`. These settings belong to the workload image; the guest does not validate them.
+The workload image must supply a rootless engine and runtime. The reference configuration uses a single uid mapping, overlay graphroot on scratch, runroot on tmpfs, and `ignore_chown_errors=true`. It uses the service's network namespace, disables inner cgroups and keyrings, and places temporary build files on scratch. Runtime state and HOME use `/workspace`. These settings belong to the workload image; the guest does not validate them. A workload that runs `bwrap` needs `/tmp` to be an existing directory in its image, because bwrap mounts its new root there; with a dangling `/tmp` symlink it exits with `bwrap: Failed to mount tmpfs: No such file or directory`.
 
 ## What the attestation claims
 
@@ -77,7 +81,8 @@ Inner image digests count only when a measured input names them. The PoC pins on
 - User namespaces expose more kernel code. Removing proc/sys masks makes uid 1000 and zero initial-namespace capabilities essential.
 - Engine storage shares scratch with dockerd; exhaustion can disrupt logs and results. The sampler currently rejects a 4 GiB disk.
 - Single-uid ownership flattening can break package installs and non-root images. Shared networking lacks inner bridge isolation; socket compatibility remains untested.
-- File-input mounts hit the existing missing-`slot` lookup bug. Dev sessions need this fixed for login inputs.
+- File-input mounts hit the existing missing-`slot` lookup bug. Dev sessions need this fixed for login inputs. This branch fixes it (#188, #189). A file still travels inside the runtime-input envelope, and the private transport refuses a member over 16 MiB (`pt_file_too_large`), so a file slot carries under 12 MiB after base64 (11 MiB measured).
+- With the memory limit at the VM's size, the cgroup no longer stops a runaway workload first. In the unmodified checker run the decoders grew to 14.9 GB in a 16 GiB guest and stopped when the kernel refused a 25.8 GB allocation.
 
 ## Measures
 
@@ -94,16 +99,24 @@ Inner image digests count only when a measured input names them. The PoC pins on
 | Workload reaches guest root | Canary armed for `3bec88ca…`, a different image; burned state unchecked | Canary armed on profile image, not burned | New image's canary entry; none exists yet |
 | Profile visible in verifier | Implicit | Printed per service | PoC run: `applications/dev-session/verify_run.py` printed `security_profiles: {dev: dev-session-v1}` for manifest `def9bab0…` |
 | Inner digests in measured input | n/a | 1 of 1 in PoC; 0 guaranteed for model-chosen pulls | Manifest and image inspection |
-| Engine within service limits | n/a | All inner pids in service cgroup; pids ≤ 1024, memory ≤ 2 GiB | `/proc/<inner pid>/cgroup`; not measured in the PoC |
+| Engine within service limits | n/a | All inner pids in service cgroup; pids ≤ 1024, memory ≤ `base_vm.memory_mb` | `/proc/<inner pid>/cgroup`; not measured in the PoC |
 | Engine scratch usage | Sampler unavailable on 4 GiB | Recorded, under 4 GiB including outer layers | Bind `df` before/after; not measured in the PoC |
 | Base-image delta | — | 5 rootfs files; no supervisor, kernel, initramfs or runner-app changes | Source diff |
-| Image identity | Installed base `7c1ebf67…` | Modified `55a8b8e5…`; control rebuild reproduces base | Runtime-update build; rerun on main image before release |
+| Image identity | Installed base `7c1ebf67…` | Modified `55a8b8e5…`; control rebuild reproduces base | Runtime-update build; rerun on main image before release. Rebuilt in a second build environment (rootless Docker): control `7c1ebf67…`, PoC commit `55a8b8e5…`, this branch with the limits change and the slot fix `747b1614…` ([candidate notes](../release/base-image-candidate.md)) |
+| `bwrap --unshare-all` in a service, checker file unmodified | Unprofiled on `8783a3be…` and on `747b1614…`: `bwrap: No permissions to create new namespace`, check 0.03 s | Sandbox starts | `dev-session-v1` on `55a8b8e5…`: the sandbox started and both decoders ran until the cgroup killed them at 2,147,483,648 B (`Killed`, `Memory cgroup out of memory` on the console), check 20.91 s, `ok=false`. The decoders diverge on arm64 without `-ffp-contract=off`, so this run measures the sandbox and the limit only. On `747b1614…`: the sandbox started and each decoder ran about 7 minutes before aborting with `std::bad_alloc`; check 839.52 s, `memory.peak` 14,856,622,080 B, `ok=false`, as in the unprofiled no-bwrap run of this checker on `8783a3be…` (849.05 s, 14,856,048,640 B) |
+| Same checker with a `c++` wrapper adding `-ffp-contract=off` bound into the sandbox (a separately named mode chosen in the spec) | Without bwrap, unprofiled: `ok=true`, 12.5 s, peak 1,946,742,784 B | `ok=true` inside bwrap | `55a8b8e5…`: `ok=true`, 12.21 s, `memory.peak` 1,947,361,280 B under the 2 GiB limit. `747b1614…`: `ok=true`, 11.4 s, 1,947,226,112 B |
+| Which namespace and mount calls bwrap made | n/a | Listed | Not measured; no syscall trace was taken. No rule was added to the policy for it |
+| Memory limit follows the manifest | `memory.max` 2147483648 in the service (`55a8b8e5…`) | `base_vm.memory_mb` | `747b1614…`, manifest 16384 MiB: `memory.max` 17179869184 read in the service; unit test. With `deploy.resources.limits.memory` also set: not measured |
+| `/workspace` size follows the manifest | `statvfs('/workspace')` 268435456 (`55a8b8e5…`) | `limits.workspace_max_bytes` | `747b1614…`, manifest 1 GiB: 1073741824; unit test |
+| Unprofiled service on the candidate image | `memory.max` `max`, bwrap refused | Unchanged | `747b1614…`: `memory.max` `max`, `pids.max` `max`, the no-bwrap check `ok=true` in 12.26 s, bwrap refused with the same message |
+| Input through a file slot | `KeyError: 'slot'`, runner exit 3 (#188, #189) | File arrives | `747b1614…`: an 11,534,336-byte file arrived at `/workspace/inputs/blob.bin`; the service's attested result carries its sha256, equal to the sender's; unit test. A 100,000,000-byte file: `DSMACK_SUPERVISOR_FAIL 28`, and the same guest-io source refuses that disk with `DSMACK_PRIVATE_TRANSPORT_REFUSED pt_file_too_large` |
+| Rootless engine PoC on the candidate image | Ran on `55a8b8e5…` | Runs on `747b1614…` | Not measured; the PoC was not re-run after the limits change |
 
 ## Open questions
 
 1. Separate image, or accept the shared canary consequence?
-2. Can the engine work with network-namespace creation refused?
+2. Can the engine work with network-namespace creation refused? `bwrap --unshare-all` creates one, so refusing it would also stop the checker's sandbox as written.
 3. Should validation require a single service?
 4. Should inner images come only from measured inputs, without registry egress?
-5. Are 2 GiB memory and 4 GiB shared scratch enough for real builds?
+5. Is 4 GiB shared scratch enough for real builds? Memory now follows `base_vm.memory_mb`.
 6. Is a compatible engine socket required for acceptance, and when would gVisor replace this profile?

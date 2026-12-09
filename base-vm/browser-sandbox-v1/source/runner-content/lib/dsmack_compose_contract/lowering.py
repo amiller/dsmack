@@ -44,6 +44,7 @@ from .manifest import (
     DSMACK_RUNTIME_VOLUMES,
     DEFAULT_USER_CONFIG_TARGET,
     INPUTS_ROOT,
+    _effective_limits,
     RUN_ID_RE,
     SHARED_ROOT,
     STATE_ROOT,
@@ -126,6 +127,9 @@ def lower(
 
     return {
         "security_profiles": security_profiles,
+        # dev-session-v1 takes its memory limit and /workspace size from the measured manifest.
+        "profile_limits": {"memory_bytes": manifest["base_vm"]["memory_mb"] << 20,
+                           "workspace_max_bytes": _effective_limits(manifest)["workspace_max_bytes"]},
         "argv_by_service": _lower_argv_by_service(manifest),
         "compose_argv": compose_argv,
         "completion_service": completion_service,
@@ -247,6 +251,14 @@ def _service_mounts(manifest, service_name, workspace_host_dir):
         profile = _compose_doc(manifest)["services"][service_name].get("security_profile")
         mounts.append(
             {"create_host_path": False, "mode": "ro", "slot": "dstack", "source": "%s/%s.sock" % (AGENT_SOCKET_DIR, service_name), "target": AGENT_SOCKET_TARGET if profile == AGENT_PROFILE else "/var/run/dstack.sock", "type": "bind"}
+        )
+    from .security import DEV_PROFILE, ENGINE_HOST_ROOT, ENGINE_TARGET
+    if _compose_doc(manifest)["services"][service_name].get("security_profile") == DEV_PROFILE:
+        # Engine storage on the encrypted per-boot scratch disk: overlay needs a real filesystem, not tmpfs.
+        # The scratch disk is dockerd's root, and Docker requires rslave for a bind from inside it.
+        mounts.append(
+            {"create_host_path": False, "mode": "rw", "slot": "engine", "type": "bind", "target": ENGINE_TARGET, "propagation": "rslave",
+             "source": "%s/%s/%s" % (ENGINE_HOST_ROOT, workspace_host_dir.rsplit("/", 1)[1], service_name)}
         )
     for volume in _compose_doc(manifest)["services"][service_name].get("volumes", []):
         if volume in DSMACK_RUNTIME_VOLUMES:
@@ -514,7 +526,7 @@ def render_compose_file(manifest, lowered, workload_env=None):
         for mount in lowered["mounts_by_service"][service_name]["mounts"]:
             volumes_out.append(
                 {
-                    "bind": {"create_host_path": False, "propagation": "rprivate"},
+                    "bind": {"create_host_path": False, "propagation": mount.get("propagation", "rprivate")},
                     "read_only": mount["mode"] == "ro",
                     "source": mount["source"],
                     "target": mount["target"],
@@ -533,7 +545,7 @@ def render_compose_file(manifest, lowered, workload_env=None):
         if lowered.get("security_profiles", {}).get(service_name):
             from .security import preset_fields
             try:
-                gen_service.update(preset_fields(lowered["security_profiles"][service_name]))
+                gen_service.update(preset_fields(lowered["security_profiles"][service_name], lowered["profile_limits"]))
             except (ValueError, OSError) as exc:
                 raise LoweringError("browser policy refused: %s" % exc) from None
         if lowered["network_mode"] is not None:

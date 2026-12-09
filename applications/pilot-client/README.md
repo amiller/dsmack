@@ -39,3 +39,6 @@ python3 -m pytest applications/pilot-client
 
 `workload/` prepares public workload disks and private credential inputs.
 See its [README](workload/README.md).
+
+Before packing an existing program, check it against
+[what a program needs to run in the guest](../../docs/workloads.md).

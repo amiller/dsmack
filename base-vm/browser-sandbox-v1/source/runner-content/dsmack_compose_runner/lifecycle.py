@@ -145,7 +145,7 @@ def parser_validate(control, lowered, project_name: str) -> dict:
                 "%s/%s.sock" % (AGENT_SOCKET_DIR, name),
                 AGENT_SOCKET_TARGET if profile == AGENT_PROFILE else "/var/run/dstack.sock", True)
             resolv = (source, volume.get("target"), volume.get("read_only")) == (GUEST_RESOLV_CONF, "/etc/resolv.conf", True)
-            runtime = any(m["slot"] == "runtime" and
+            runtime = any(m.get("slot") == "runtime" and
                           (source, volume.get("target"), volume.get("read_only", False)) ==
                           (m["source"], m["target"], m["mode"] == "ro")
                           for m in lowered["mounts_by_service"][name]["mounts"])

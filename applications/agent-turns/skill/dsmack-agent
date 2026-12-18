@@ -213,12 +213,15 @@ def run(args):
     agent = {'cli_version': CLI_VERSION, 'cli_sha256': CLI_SHA256,
              'model': args.model, 'tools': args.tools.split(','), 'max_turns': args.max_turns,
              'wall_seconds': args.wall_seconds, 'settings': {'disableAllHooks': True}}
+    question = {'answers': args.answers.split(','), 'runs': args.runs, 'aggregate': args.aggregate} if args.answers else {}
     request = turn.canonical({'schema': 'dsmack-agent-turn/1', 'agent': agent, 'prompt': args.prompt,
-                              'inputs_sha256': snapshot(repo, out/'inputs'), 'state_in': None})
+                              'inputs_sha256': snapshot(repo, out/'inputs'), 'state_in': None, **question})
     (out/'request.json').write_bytes(request)
     print('out:', out, file=sys.stderr)
     record = mac(request, out/'inputs', out)
     (out/'turn.json').write_text(json.dumps(record, indent=2))
+    if args.answers:
+        return print((out/'artifacts'/'verdict').read_text())
     patch = out/'artifacts'/'patch'
     subprocess.run(['git', '-C', str(repo), 'apply', '--check', str(patch)], check=True)
     print(patch)
@@ -235,6 +238,9 @@ def main():
     p.add_argument('--model', default='claude-opus-4-8')
     p.add_argument('--max-turns', type=int, default=30)
     p.add_argument('--wall-seconds', type=int, default=480)
+    p.add_argument('--answers', help='comma-separated answer enum; makes a read-only question turn instead of an edit')
+    p.add_argument('--runs', type=int, default=1)
+    p.add_argument('--aggregate', default='unanimous', choices=['unanimous', 'majority'])
     p.set_defaults(func=run)
     sub.add_parser('doctor', help='check the Mac for run without launching').set_defaults(func=doctor)
     args = parser.parse_args()

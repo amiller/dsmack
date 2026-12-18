@@ -26,6 +26,19 @@ def next_cmd():
         cv.wait_for(lambda: cmds or gen != g, timeout=20)
         return cmds.pop(0) if cmds and gen == g else None
 
+def xdo(*a): subprocess.run(['xdotool', *map(str, a)], check=True, env={'DISPLAY': ':1'})
+
+def x_input(op, a):
+    # Real X input (trusted events, no CDP). click/move take page coordinates, as in a screenshot.
+    if op in ('click', 'move'):
+        v = run('viewport', {})['result']
+        xdo('mousemove', round(v['x'] + a['x']), round(v['y'] + a['y']))
+        if op == 'click': xdo('click', 1)
+    elif op == 'type': xdo('type', '--delay', 40, a['text'])
+    elif op == 'key': xdo('key', a['keys'])
+    elif op == 'scroll': xdo('click', '--repeat', abs(a['dy']), 5 if a['dy'] > 0 else 4)
+    return {'id': None, 'ok': True, 'result': {}}
+
 class H(BaseHTTPRequestHandler):
     def send(self, code, body=None):
         self.send_response(code); self.send_header('Content-Type', 'application/json'); self.end_headers()
@@ -49,7 +62,9 @@ class H(BaseHTTPRequestHandler):
             if self.path == '/teleport':
                 restarted = set_traits(b['traits'])
                 return self.send(200, {'restarted': restarted, **run('apply', b)})
-            if self.path == '/run': return self.send(200, run(b['op'], b.get('args', {})))
+            if self.path == '/run':
+                op, args = b['op'], b.get('args', {})
+                return self.send(200, x_input(op, args) if op in ('click', 'move', 'type', 'key', 'scroll') else run(op, args))
             self.send(404)
         except Exception as e: self.send(400, {'ok': False, 'error': f'{type(e).__name__}: {e}'})
     def log_message(self, *a): pass

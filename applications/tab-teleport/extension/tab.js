@@ -41,5 +41,6 @@ export async function probe(tabId) {
   const t = await chrome.tabs.get(tabId)
   return { url: t.url, title: t.title, traits: await inPage(tabId, pageTraits),
     text: await inPage(tabId, () => document.body.innerText.slice(0, 4000)),
+    focused: await inPage(tabId, () => document.activeElement?.value ?? null),
     cookies: await chrome.cookies.getAll({ domain: site(new URL(t.url).hostname) }) }
 }

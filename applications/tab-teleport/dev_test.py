@@ -32,5 +32,8 @@ b = post('/run', {'op': 'probe'})
 assert 'logged in as alice' in b['text'], b['text']
 assert attrs(a['cookies']) == attrs(b['cookies']), (attrs(a['cookies']), attrs(b['cookies']))
 for k, v in a['traits'].items(): assert b['traits'][k] == v, (k, v, b['traits'][k])
+post('/run', {'op': 'click', 'args': {'x': 250, 'y': 320}}); post('/run', {'op': 'type', 'args': {'text': 'hello'}})
+p = post('/run', {'op': 'probe'})
+assert p['focused'] == 'hello' and p['title'] == 'trusted:true', (p['focused'], p['title'])
 print('ok: cookies', len(b['cookies']), 'traits', b['traits'])
 subprocess.run(D + ['down'], check=True, capture_output=True)

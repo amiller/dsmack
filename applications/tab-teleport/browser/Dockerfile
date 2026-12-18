@@ -1,6 +1,6 @@
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends chromium xvfb openbox x11vnc novnc websockify \
-    python3 procps fonts-liberation fonts-noto-color-emoji ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
+    python3 procps xdotool fonts-liberation fonts-noto-color-emoji ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
 RUN useradd -m b && mkdir -p /etc/chromium/policies/managed
 COPY browser/policies.json /etc/chromium/policies/managed/
 COPY extension /opt/ext

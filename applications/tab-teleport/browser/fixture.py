@@ -2,6 +2,7 @@
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 PAGE = b'''<title>fixture</title><pre id=o></pre><script>
 const c=Object.fromEntries(document.cookie.split('; ').filter(Boolean).map(s=>s.split('=')));
+document.body.insertAdjacentHTML('beforeend','<input id=q style="position:fixed;left:100px;top:300px;width:300px;height:40px">');q.onkeydown=e=>document.title='trusted:'+e.isTrusted;
 o.textContent=(c.s2==='lax-session'&&localStorage.token==='ls-tok'&&sessionStorage.tab==='ss-tab'?'logged in as alice':'logged out')
  +'\\nvisible cookies '+document.cookie;</script>'''
 LOGIN = b'''<script>localStorage.token='ls-tok';sessionStorage.tab='ss-tab';location='/'</script>'''

@@ -9,6 +9,9 @@ const ops = {
   navigate: async a => { const t = await tab(); await go(t.id, a.url); return probe(t.id) },
   capture: async () => capture(await tab()),
   probe: async () => probe((await tab()).id),
+  // Where the page's viewport sits on the X screen, so the bridge can turn page coordinates into real input.
+  viewport: async () => (await chrome.scripting.executeScript({ target: { tabId: (await tab()).id },
+    func: () => ({ x: screenX + (outerWidth - innerWidth) / 2, y: screenY + outerHeight - innerHeight, w: innerWidth, h: innerHeight }) }))[0].result,
   screenshot: async () => ({ png: await chrome.tabs.captureVisibleTab({ format: 'png' }) }),
 }
 

@@ -16,11 +16,18 @@ const composeManager = gh("nearai/compose-manager", "build.yml@refs/heads/master
 export const IMAGES = {
   "datadog/agent": { model: true, gateway: true, provenance: "key", key: "25bcab4ec8eede1e3091a14692126798c23986832ae6e5948d6f7eb0a928ab0b" },
   "certbot/dns-cloudflare": { model: true, provenance: "compose" },
-  "otel/opentelemetry-collector-contrib": { model: true, gateway: true, provenance: "key", key: "a8bd282038915eaf2ca9ac7d4cc2605ce6e7ae8aed5b19b06370e285f8a9d72e" },
+  // teep e18ba4f6: releases are now signed keyless by the tagged release workflow; the static key still covers older images.
+  "otel/opentelemetry-collector-contrib": { model: true, gateway: true, signers: [
+    { provenance: "key", key: "a8bd282038915eaf2ca9ac7d4cc2605ce6e7ae8aed5b19b06370e285f8a9d72e" },
+    { provenance: "fulcio", issuer: GITHUB, sourceRepos: ["open-telemetry/opentelemetry-collector-releases", "https://github.com/open-telemetry/opentelemetry-collector-releases"],
+      identityPattern: "^https://github\\.com/open-telemetry/opentelemetry-collector-releases/\\.github/workflows/base-release\\.yaml@refs/tags/[^/]+$" },
+  ] },
   "nearaidev/compose-manager": { model: true, ...composeManager },
-  // LOCAL: teep requires Fulcio provenance, but Rekor and GitHub have no
-  // entry for this digest (checked 2026-11-04), so only this digest is pinned.
-  "nearaidev/compose-manager-launcher": { model: true, provenance: "digest", digests: ["079a14b41deb11e0e27f9b69648e8b3d89bd6fb9ccf6071643b8f447fa415085"] },
+  // teep e18ba4f6: built and signed by the compose-manager workflows.
+  "nearaidev/compose-manager-otelcol": { model: true, ...composeManager },
+  // Fulcio-signed by the compose-manager workflows, as teep requires. LOCAL: Rekor and GitHub have no
+  // entry for the 079a14b4 digest (checked 2026-11-04), so that one digest is pinned instead.
+  "nearaidev/compose-manager-launcher": { model: true, ...composeManager, digests: ["079a14b41deb11e0e27f9b69648e8b3d89bd6fb9ccf6071643b8f447fa415085"] },
   "nearaidev/dstack-vpc-client": { gateway: true, ...gh("nearai/dstack-vpc-client", "build.yml@refs/heads/main") },
   "nearaidev/dstack-vpc": { gateway: true, ...gh("nearai/dstack-vpc", "build.yml@refs/heads/main") },
   alpine: {
@@ -50,6 +57,8 @@ const MRTD = [
   "b24d3b24e9e3c16012376b52362ca09856c4adecb709d5fac33addf1c47e193da075b125b6c364115771390a5461e217",
   "f06dfda6dce1cf904d4e2bab1dc370634cf95cefa2ceb2de2eee127c9382698090d7a4a13e14c536ec6c9c3c8fa87077",
   "df4d77c857de652bd0fafa343a2026b51071ee03773d076d283abf1a7d36ff91ffa279ee4a617ac664f7e2a2c8d5891b",
+  // teep f1e834cd: dstack-nvidia-0.5.15, reproduced from the meta-dstack v0.5.15 release.
+  "e107136c99ae1745ab299e9462927890b7b1c984d5ef53fa5830584ad4246db663fdf96563b913e9e2471906b26f7aae",
 ];
 // LOCAL: NEAR's current OS (gateway os_image_hash 8db40cb2..., model
 // 91fd5d69...), observed in live quotes 2026-11-04; teep's lists predate it.
@@ -61,11 +70,15 @@ export const OS = {
       "c0445b704e4c48139496ae337423ddb1dcee3a673fd5fb60a53d562f127d235f11de471a7b4ee12c9027c829786757dc",
       "ff61e68fa04516b1813d2d478397a97a58f9ccc402b6d96fb73f5e5104a4acf155913caec99a0c19afc16ae0f3a77726",
       OBSERVED_RTMR1,
+      // teep f1e834cd: dstack-nvidia-0.5.15, reproduced from the meta-dstack v0.5.15 release.
+      "786417fa26b5d90d1289025506055e511ff09fd608f4727bb3cf159279a52af23117b6248024d0b186aceabebf6f86ec",
     ],
     rtmr2: [
       "564622c7ddc55a53272cc9f0956d29b3f7e0dd18ede432720b71fd89e5b5d76cb0b99be7b7ff2a6a92b89b6b01643135",
       "4d662c04766145dfe084fd014969b19c387afe9bb1d4f972c6968d28a7a8b4937c414603a2cf446105eddce67a86f9ce",
       "bd67ab7554dc27ab03a077bc1447a1a67d0624ff547c4c809a8626f12d6a89712f8ec60e781e99b98208574065d21a71",
+      // teep f1e834cd: dstack-nvidia-0.5.15, reproduced from the meta-dstack v0.5.15 release.
+      "41800152afda682372d33b484e357002e2b179f64b7882e0f0529ad2373ad93898a3b4d3ffb9a433f406b986d4f4f291",
     ],
   },
   gateway: {
@@ -216,8 +229,10 @@ async function signer(entry) {
   return { ...c, key: hex(await sha256(c.spki)) };
 }
 function accepts(policy, s) {
+  if (policy.signers) return policy.signers.some((p) => accepts(p, s));
   if (policy.provenance === "key") return s.key === policy.key;
-  return s.issuer === policy.issuer && policy.identities.includes(s.san) &&
+  const identity = policy.identityPattern ? new RegExp(policy.identityPattern).test(s.san) : policy.identities.includes(s.san);
+  return s.issuer === policy.issuer && identity &&
     (policy.sourceRepos.includes(s.sourceRepo) || policy.sourceRepos.includes(s.sourceRepoUrl));
 }
 async function rekor(fetcher, path, body) {
@@ -251,8 +266,7 @@ export async function checkImages(tier, appCompose, fetcher = fetch) {
   await Promise.all([...composeImages(appCompose)].map(([digest, repo]) => {
     const policy = IMAGES[repo];
     need(policy?.[tier], `${repo} is not an approved ${tier} image`);
-    if (policy.provenance === "compose") return;
-    if (policy.provenance === "digest") return need(policy.digests.includes(digest), `${repo}@sha256:${digest} is not pinned`);
+    if (policy.provenance === "compose" || policy.digests?.includes(digest)) return;
     return checkProvenance(digest, repo, policy, fetcher);
   }));
 }

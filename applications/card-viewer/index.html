@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent-check card</title>
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0e18);--ink:light-dark(#14110f,#ecebf2);--mute:light-dark(#5d5a66,#a3a1b3);--card:light-dark(#f4f5f8,#161829);--blue:light-dark(#1d2bd8,#8d97ff);--ok:light-dark(#0b7a43,#5fd39a);--bad:light-dark(#c0141c,#ff7a7f)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,16px)}
+h1,h2{font-family:Spectral,Georgia,serif;font-weight:600;line-height:1.1}
+h1{font-size:clamp(26px,3.4vw,38px);margin:.2em 0 .6em}h2{font-size:24px;margin:1.6em 0 .5em}
+.line{background:var(--blue);color:#fff;border-radius:12px;padding:20px 22px;font-family:Spectral,Georgia,serif;font-size:clamp(19px,2.2vw,23px);line-height:1.3}
+ol{list-style:none;padding:0;display:grid;gap:8px}
+li{background:var(--card);border-radius:10px;padding:12px 16px;display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:4px 14px}
+li b{grid-row:span 2}.ok b{color:var(--ok)}.no b{color:var(--bad)}
+li small{color:var(--mute);overflow-wrap:anywhere}
+pre{background:var(--card);padding:12px;border-radius:8px;overflow-x:auto;white-space:pre-wrap;font-size:13px}
+button{font:inherit;min-height:44px;padding:0 18px;border-radius:99px;border:0;background:var(--ink);color:var(--bg);cursor:pointer}
+p{max-width:68ch}.mute{color:var(--mute)}
+</style>
+</head>
+<body><main>
+<p class="mute" id="status">Checking the card against Base Sepolia…</p>
+<h1>An attested agent answered a question about a contract, and every layer of the claim checks out</h1>
+<div class="line" id="line"></div>
+<h2>Each layer, checked in this page</h2>
+<ol id="layers"></ol>
+<h2>What the agent said in each run</h2>
+<div id="runs"></div>
+<h2>Question it, or the chain, with your own agent</h2>
+<p>The bundle holds the card, these check results, the request, the transcripts, the code the agent read, and the verifier code. Attach it in your private agent's composer (it accepts a tar) and start from the prompt inside, <code>DISCUSS.md</code>.</p>
+<button id="tar">Download discussion bundle</button>
+</main>
+<script type="module">
+import { verifyCard } from "./verify.mjs";
+const name = location.hash.slice(1) || "bounty-payee", base = `./cards/${name}/`;
+const get = async (p) => { const r = await fetch(new URL(p, new URL(base, location.href))); if (!r.ok) throw new Error(`${p}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
+const $ = (i) => document.getElementById(i), td = new TextDecoder();
+const r = await verifyCard(get);
+$("line").textContent = r.card.line;
+const all = r.layers.every((l) => l.ok);
+$("status").textContent = all ? `All ${r.layers.length} layers pass, read live from ${r.card.chain.name}.` : "Some layers fail; see below.";
+$("layers").innerHTML = r.layers.map(() => "<li><b></b><span></span><small></small></li>").join("");
+[...$("layers").children].forEach((li, i) => { const l = r.layers[i]; li.className = l.ok ? "ok" : "no";
+  li.children[0].textContent = (l.ok ? "✓ " : "✗ ") + l.layer; li.children[1].textContent = l.what; li.children[2].textContent = l.detail; });
+for (const i of [1, 2, 3]) {
+  const last = td.decode(r.files[`run-${i}-transcript`]).trim().split("\n").map((s) => JSON.parse(s)).findLast((e) => e.type === "result");
+  const h = document.createElement("h3"), pre = document.createElement("pre");
+  h.textContent = `Run ${i}`; pre.textContent = last.result; $("runs").append(h, pre);
+}
+// Minimal ustar writer for the discussion bundle.
+const tar = (files) => { const enc = new TextEncoder(), parts = [];
+  for (const [n, data] of files) { const h = new Uint8Array(512), put = (s, o) => h.set(enc.encode(s), o);
+    put(n, 0); put("0000644\0", 100); put("0000000\0", 108); put("0000000\0", 116); put(data.length.toString(8).padStart(11, "0") + "\0", 124);
+    put("00000000000\0", 136); put("        ", 148); put("0", 156); put("ustar\0" + "00", 257);
+    put(h.reduce((s, x) => s + x, 0).toString(8).padStart(6, "0") + "\0 ", 148);
+    parts.push(h, data, new Uint8Array((512 - data.length % 512) % 512)); }
+  return new Blob([...parts, new Uint8Array(1024)]); };
+$("tar").onclick = async () => { const enc = new TextEncoder();
+  const inputs = td.decode(await get("inputs.txt")).trim().split("\n");
+  const files = [["DISCUSS.md", enc.encode(`Here is an attested agent-check card and its evidence. Be critical.\n\nClaim: ${r.card.line}\n\nResults of checking each layer in the browser are in checks.json. For each layer (answer, agent, report binding, guest image and manifest, the Mac's App Attest key, the runner build in CDRegistry, the launch), explain what it actually establishes, what it trusts (Apple, the chain, the runner code, the model), and how it could be wrong. Then read inputs/contracts/src/Bounty.sol yourself and say whether you agree with the answer.\n`)],
+    ["checks.json", enc.encode(JSON.stringify(r.layers, null, 2))], ["card.json", await get("card.json")],
+    ...["request.json", "verdict", "compose-manifest.bin", "run-1-transcript", "run-2-transcript", "run-3-transcript"].map((n) => [n, r.files[n]]),
+    ["verifier/verify.mjs", await (await fetch("./verify.mjs")).bytes()], ["verifier/policy.mjs", await (await fetch("../../dstack-compat/secret-release/policy.mjs")).bytes()],
+    ...await Promise.all(inputs.map(async (p) => [p, await get(p)]))];
+  const a = document.createElement("a"); a.href = URL.createObjectURL(tar(files)); a.download = `card-${name}.tar`; a.click(); };
+</script>
+</body>
+</html>

@@ -18,6 +18,7 @@ const hex = (bytes) =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 const randomId = () => hex(crypto.getRandomValues(new Uint8Array(16)));
 export const ABANDON_SECONDS = 86400;
+export const MAX_REQUEST_BYTES = 1048576;
 const uint = (v) =>
   (typeof v === "string" && /^(0|[1-9][0-9]*)$/.test(v)) ||
   (Number.isSafeInteger(v) && v >= 0);
@@ -77,7 +78,7 @@ export class Inference {
       starterCreditNanoUsd: String(this.cfg.starterCreditNanoUsd),
       maxNanoUsdPerToken: String(this.cfg.maxNanoUsdPerToken),
       maxOutputTokens: this.cfg.maxOutputTokens,
-      maxRequestBytes: 262144,
+      maxRequestBytes: MAX_REQUEST_BYTES,
       privacy: PRIVACY,
     };
   }
@@ -426,7 +427,7 @@ export class Inference {
         b.model === session.model && b.stream === true && Number.isSafeInteger(b.max_tokens) &&
         b.max_tokens > 0 && b.max_tokens <= this.cfg.maxOutputTokens &&
         fields(b.stream_options, ["include_usage"]) && b.stream_options.include_usage === true &&
-        Array.isArray(b.messages) && b.messages.length > 0 && b.messages.length <= 128 && b.messages.every(message) &&
+        Array.isArray(b.messages) && b.messages.length > 0 && b.messages.every(message) &&
         (b.tools === undefined || (Array.isArray(b.tools) && b.tools.every(tool))) &&
         (b.tool_choice === undefined || (b.tool_choice === "auto" && b.tools?.length > 0)),
       "BAD_REQUEST", "only bounded SDK-encrypted messages and tool fields are accepted",
@@ -451,9 +452,9 @@ export class Inference {
     );
     const size = enc.encode(JSON.stringify(b)).length;
     check(
-      size <= 262144,
+      size <= MAX_REQUEST_BYTES,
       "BAD_REQUEST",
-      "encrypted inference request exceeds 262144 bytes",
+      `encrypted inference request exceeds ${MAX_REQUEST_BYTES} bytes`,
     );
     return BigInt(size + 256 + 64 * b.messages.length + b.max_tokens) *
       BigInt(this.cfg.maxNanoUsdPerToken);

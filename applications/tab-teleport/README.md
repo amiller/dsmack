@@ -31,8 +31,7 @@ The bridge accepts only JSON with no web-page origin, so pages open in your own 
 ## Attested guest on a Mac
 
 `guest/` runs the same browser as a networked dsmack workload. The guest rootfs is read-only, so the guest image moves
-`/tmp` and the home directory onto the state volume. Chromium runs with `--no-sandbox` (the guest's runc has no user
-namespaces for it) and sends every connection, DNS included, through `dsmack-egress local` on 127.0.0.1:1080, a SOCKS5
+`/tmp` and the home directory onto the state volume. Chromium runs with `--no-sandbox` and sends every connection, DNS included, through `dsmack-egress local` on 127.0.0.1:1080, a SOCKS5
 server on a userspace WireGuard netstack. The WireGuard profile is the private input `WG_PROFILE`. The measured egress
 allows only the WireGuard endpoint over UDP and the host link.
 
@@ -44,7 +43,7 @@ Build on a Linux Docker host with arm64 emulation, with the base image bundle th
 
 ```
 (cd ../egress-relay/peer && CGO_ENABLED=0 GOARCH=arm64 go build -o ../../../dsmack-egress-arm64 .)
-python3 guest/workload.py <repo> <base files> dsmack-egress-arm64 wl --wg-endpoint <Proton IP:51820>
+python3 guest/workload.py <repo> <base files> dsmack-egress-arm64 wl --seconds 900 --wg-endpoint <Proton IP:51820>
 ```
 
 Copy `wl/disk/workload.img` and `wl/compose-manifest.json` into a run directory on the Mac, then:
@@ -52,5 +51,5 @@ Copy `wl/disk/workload.img` and `wl/compose-manifest.json` into a run directory 
 ```
 python3 guest/host.py &
 python3 guest/run-mac.py <runner dir> <run dir> <WireGuard profile> &
-python3 guest/drive.py <out dir>      # fixture login, exit IP via ipinfo.io, screenshot, /v1/Attest with a fresh nonce
+python3 guest/drive.py <out dir>      # /v1/Attest with a fresh nonce, fixture login, screenshot, exit IP via ipinfo.io
 ```

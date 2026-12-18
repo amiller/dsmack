@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the arm64 guest image and pack it as a networked dsmack workload. Run on a Linux Docker host with arm64 emulation:
 
-python3 workload.py <repo> <base files> <dsmack-egress-arm64> <out> [--wg-endpoint IP:PORT]
+python3 workload.py <repo> <base files> <dsmack-egress-arm64> <out> --seconds N [--wg-endpoint IP:PORT]
 
 <base files> is the guest image bundle the Mac runner boots (Image, initramfs.cpio.gz, rootfs.squashfs.verity, metadata.json,
 sha256sum.txt). The measured egress is the host link (192.168.127.254:18795, the Mac's loopback through gvproxy) and, with
@@ -53,7 +53,7 @@ def oci_layout(work):
     (work/'image/oci-layout/oci-layout').write_text('{"imageLayoutVersion":"1.0.0"}')
     return top['digest']
 
-def manifest(repo, base, digest, wg):
+def manifest(repo, base, digest, wg, seconds):
     m = json.loads((repo/'applications/compute-node/testdata/key-free-manifest.json').read_bytes())
     meta = json.loads((base/'metadata.json').read_bytes())
     m['base_vm'].update(cmdline=meta['cmdline'], initrd_sha256=fsha(base/'initramfs.cpio.gz'), kernel_sha256=fsha(base/'Image'),
@@ -71,19 +71,19 @@ def manifest(repo, base, digest, wg):
              allowed_envs=[{'audience': 'workload', 'name': 'WG_PROFILE', 'services': ['browser']}], required_envs=[],
              harness={'name': 'tab-teleport', 'path': '/opt/guest.sh', 'sha256': fsha(HERE/'guest.sh'), 'version': 'tab-teleport-1'},
              docker_compose_file=canon({'services': {'browser': service}}).decode(),
-             limits=dict(m['limits'], timeout_s=1800, workspace_max_bytes=1 << 30), outputs={'artifacts': [], 'capture': ['stdout', 'stderr']})
+             limits=dict(m['limits'], timeout_s=seconds, workspace_max_bytes=1 << 30), outputs={'artifacts': [], 'capture': ['stdout', 'stderr']})
     return canon(m)
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('repo', type=Path); p.add_argument('base', type=Path); p.add_argument('egress_bin', type=Path); p.add_argument('out', type=Path)
-    p.add_argument('--wg-endpoint')
+    p.add_argument('--wg-endpoint'); p.add_argument('--seconds', type=int, required=True)
     a = p.parse_args()
     a.repo, a.base, a.out = a.repo.resolve(), a.base.resolve(), a.out.resolve()
     a.out.mkdir(mode=0o700)
     build(a.egress_bin, a.out)
     digest = oci_layout(a.out)
-    mb = manifest(a.repo, a.base, digest, a.wg_endpoint)
+    mb = manifest(a.repo, a.base, digest, a.wg_endpoint, a.seconds)
     (a.out/'compose-manifest.json').write_bytes(mb)
     sys.path.insert(0, str(a.repo/'dstack-compat'))
     import canary_workload

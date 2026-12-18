@@ -31,11 +31,13 @@ MAC = os.environ.get('DSMACK_MAC_HOST')
 SELECTOR = 'agent-turns-edit-v1'
 # On the Mac, each workload's dir holds runner/ (DsmackRunner.app, enrollment/, runtime/ with the disk templates and
 # gvproxy, base/) and workload/ (workload.img and compose-manifest.json from mac.py workload, image sha256:d4fcf41e…);
-# turns run in t/<id>. Keyed by the request's runs for a question (mac.py workload --question-runs N), None for an edit.
+# turns run in t/<id>. Keyed by the request's runs for a question (mac.py workload --question-runs N), None for an edit,
+# 'browser' for a 3-run browser question (mac.py workload --question-runs 3 --browser, agent image sha256:TODO).
 WORKLOADS = {None: ('dsmack-agent-turns-20261121', 'cd747238c3cfadbf9da00cce304c219f40d87fcacb80c6d49a2ca8e34104dcd4',
                     '414aad9924caf6191623abd57fa23a423f8f36a66320064a01bc4158e4f5642b'),
              3: ('dsmack-agent-question-20261218', 'a503c76072427c05cc7ba601d818ecef1e4dac4c5640029bd43140b4a177b1df',
-                 'c5821010669495c84fb269891098a55d771ac9036ae4404ad89be6bd30b9468b')}
+                 'c5821010669495c84fb269891098a55d771ac9036ae4404ad89be6bd30b9468b'),
+             'browser': ('dsmack-agent-browser-20261218', 'TODO', 'TODO')}
 CDHASH = '0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f'
 OS_IMAGE = '8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030'
 # The one-year inference-only token from `claude setup-token`, mode 0600.
@@ -211,23 +213,29 @@ def bundle(request, inputs):
 
 def run(args):
     find.require(MAC, 'set DSMACK_MAC_HOST (README.md, Dispatch to the Mac)')
-    repo, out = args.repo.resolve(), args.out.resolve()
+    find.require(bool(args.repo) != bool(args.tab), 'give --repo or --tab')
+    find.require(not args.tab or (args.answers and args.runs == 3), 'a browser turn is a 3-run question')
+    out = args.out.resolve()
     out.mkdir(parents=True)
     (out/'inputs').mkdir()
+    if args.tab:
+        shutil.copyfile(args.tab, out/'inputs/tab.json')
     agent = {'cli_version': CLI_VERSION, 'cli_sha256': CLI_SHA256,
              'model': args.model, 'tools': args.tools.split(','), 'max_turns': args.max_turns,
              'wall_seconds': args.wall_seconds, 'settings': {'disableAllHooks': True}}
     question = {'answers': args.answers.split(','), 'runs': args.runs, 'aggregate': args.aggregate} if args.answers else {}
+    question |= {'tab': 'tab.json'} if args.tab else {}
+    digest = find.tree_digest(out/'inputs') if args.tab else snapshot(args.repo.resolve(), out/'inputs')
     request = turn.canonical({'schema': 'dsmack-agent-turn/1', 'agent': agent, 'prompt': args.prompt,
-                              'inputs_sha256': snapshot(repo, out/'inputs'), 'state_in': None, **question})
+                              'inputs_sha256': digest, 'state_in': None, **question})
     (out/'request.json').write_bytes(request)
     print('out:', out, file=sys.stderr)
-    record = mac(request, out/'inputs', out, args.runs if args.answers else None)
+    record = mac(request, out/'inputs', out, 'browser' if args.tab else args.runs if args.answers else None)
     (out/'turn.json').write_text(json.dumps(record, indent=2))
     if args.answers:
         return print((out/'artifacts'/'verdict').read_text())
     patch = out/'artifacts'/'patch'
-    subprocess.run(['git', '-C', str(repo), 'apply', '--check', str(patch)], check=True)
+    subprocess.run(['git', '-C', str(args.repo), 'apply', '--check', str(patch)], check=True)
     print(patch)
 
 
@@ -235,7 +243,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True)
     p = sub.add_parser('run', help='dispatch one coding turn to the Mac')
-    p.add_argument('--repo', type=Path, required=True, help='git checkout; its working tree is the input')
+    p.add_argument('--repo', type=Path, help='git checkout; its working tree is the input')
+    p.add_argument('--tab', type=Path, help='instead of --repo: a tab-teleport bundle, the only input of a browser question; '
+                                            'give --tools Read,Bash(tt:*)')
     p.add_argument('--prompt', required=True)
     p.add_argument('--out', type=Path, required=True, help='new local directory for the request and artifacts')
     p.add_argument('--tools', default='Read,Grep,Glob,Edit,Write')

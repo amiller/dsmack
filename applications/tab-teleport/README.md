@@ -52,4 +52,5 @@ Copy `wl/disk/workload.img` and `wl/compose-manifest.json` into a run directory 
 python3 guest/host.py &
 python3 guest/run-mac.py <runner dir> <run dir> <WireGuard profile> &
 python3 guest/drive.py <out dir>      # /v1/Attest with a fresh nonce, fixture login, screenshot, exit IP via ipinfo.io
+python3 guest/verify.py --enrollment <dir> --manifest run/compose-manifest.json --cdhash <runner> --os-image <image> <out dir>/attest.json <report_data>
 ```

@@ -9,7 +9,7 @@ and gvproxy.log. A profile is written into inputs.img as the private input WG_PR
 import hashlib, io, json, os, secrets, subprocess, sys, tarfile, time
 from pathlib import Path
 
-d, t = Path(sys.argv[1]), Path(sys.argv[2])
+d, t = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 b, rt = d/'base', d/'runtime'
 mb = (t/'compose-manifest.json').read_bytes()
 m = json.loads(mb)

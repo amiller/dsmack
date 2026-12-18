@@ -22,6 +22,8 @@ ROOT = TURNS.parents[1]
 SELECTOR = 'agent-turns-edit-v1'
 REPO = 'agent-turns'
 ARTIFACTS = ['patch', 'run-1-transcript', 'verdict', 'attestation']
+# A question turn's runs each bound themselves by the request's wall_seconds; its manifest timeout only catches a hung guest.
+QUESTION_TIMEOUT_S = 7200
 # The request and the gzipped snapshot travel as env values: file slots crash the 8783a3be runner (KeyError 'slot'
 # in lifecycle.parser_validate). Linux caps one env string at 128 KiB, so the snapshot is split over TREE_0..TREE_7;
 # the guest caps all env values at 1 MiB in total.
@@ -83,7 +85,7 @@ def base_vm(base):
                 rootfs_sha256=file_sha(base/'rootfs.squashfs.verity'), verity_root_hash=root)
 
 
-def manifest(digest, base):
+def manifest(digest, base, artifacts=ARTIFACTS, timeout_s=550):
     image = f'127.0.0.1:5005/{REPO}@{digest}'
     python = ['/usr/bin/python3.11', '-B']
     services = {
@@ -104,15 +106,19 @@ def manifest(digest, base):
         'runtime_inputs': {'env': {'mode': 'inject'}, 'stdin': {'max_bytes': 0, 'mode': 'none'},
                            'user_config': {'max_bytes': 0, 'mode': 'none'}},
         'network': {'mode': 'nat', 'listen_ports': [], 'egress': [], 'service_egress': {'sentinel': SENTINEL_EGRESS}},
-        'limits': {'output_max_bytes': 16 << 20, 'timeout_s': 550, 'workspace_max_bytes': 256 << 20},
+        'limits': {'output_max_bytes': 16 << 20, 'timeout_s': timeout_s, 'workspace_max_bytes': 256 << 20},
         'outputs': {'completion_service': 'agent', 'capture': ['stdout', 'stderr'],
-                    'artifacts': [{'name': n, 'path': '/workspace/artifacts/' + n} for n in ARTIFACTS]}})
+                    'artifacts': [{'name': n, 'path': '/workspace/artifacts/' + n} for n in artifacts]}})
 
 
 def workload(args):
     """The compose manifest for the image on --base, packed with the image into OUT/workload.img."""
     digest = json.loads((args.image/'oci-layout/index.json').read_bytes())['manifests'][0]['digest']
-    raw = manifest(digest, args.base)
+    if args.question_runs:
+        runs = [f'run-{i}-transcript' for i in range(1, args.question_runs + 1)]
+        raw = manifest(digest, args.base, runs + ['verdict', 'attestation'], QUESTION_TIMEOUT_S)
+    else:
+        raw = manifest(digest, args.base)
     args.out.mkdir()
     (args.out/'compose-manifest.json').write_bytes(raw)
     sys.path.insert(0, str(ROOT/'dstack-compat'))
@@ -135,6 +141,7 @@ def main():
     p.add_argument('--base', type=Path, required=True,
                    help='guest image bundle: Image, initramfs.cpio.gz, rootfs.squashfs.verity, metadata.json, sha256sum.txt')
     p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--question-runs', type=int, help='a read-only question workload for requests with this many runs')
     p.set_defaults(func=workload)
     args = parser.parse_args()
     for name, value in vars(args).items():

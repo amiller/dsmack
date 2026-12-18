@@ -29,13 +29,15 @@ CLI_VERSION, CLI_SHA256 = '2.1.187', 'b49be8a5e565bf2d45b50d2de62017b25462131acc
 MAX_INPUTS = 640 << 10
 MAC = os.environ.get('DSMACK_MAC_HOST')
 SELECTOR = 'agent-turns-edit-v1'
-# On the Mac, ~/MAC_DIR holds runner/ (DsmackRunner.app, enrollment/, runtime/ with the disk templates and gvproxy,
-# base/) and workload/ (workload.img and compose-manifest.json from mac.py workload, image sha256:d4fcf41e…); turns run in t/<id>.
-MAC_DIR = 'dsmack-agent-turns-20261121'
+# On the Mac, each workload's dir holds runner/ (DsmackRunner.app, enrollment/, runtime/ with the disk templates and
+# gvproxy, base/) and workload/ (workload.img and compose-manifest.json from mac.py workload, image sha256:d4fcf41e…);
+# turns run in t/<id>. Keyed by the request's runs for a question (mac.py workload --question-runs N), None for an edit.
+WORKLOADS = {None: ('dsmack-agent-turns-20261121', 'cd747238c3cfadbf9da00cce304c219f40d87fcacb80c6d49a2ca8e34104dcd4',
+                    '414aad9924caf6191623abd57fa23a423f8f36a66320064a01bc4158e4f5642b'),
+             3: ('dsmack-agent-question-20261218', 'a503c76072427c05cc7ba601d818ecef1e4dac4c5640029bd43140b4a177b1df',
+                 'c5821010669495c84fb269891098a55d771ac9036ae4404ad89be6bd30b9468b')}
 CDHASH = '0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f'
 OS_IMAGE = '8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030'
-MANIFEST = 'cd747238c3cfadbf9da00cce304c219f40d87fcacb80c6d49a2ca8e34104dcd4'
-WORKLOAD = '414aad9924caf6191623abd57fa23a423f8f36a66320064a01bc4158e4f5642b'
 # The one-year inference-only token from `claude setup-token`, mode 0600.
 CREDENTIAL = '.dsmack/private-inputs/claude-oauth-token'
 # The Mac's compute pools pause while a runner VM runs whose session.json they cannot see under a run-* dir of
@@ -76,23 +78,23 @@ image={'schema':'dsmack-general-launcher/image-manifest/1','arch':'aarch64','des
  'kernel':desc(b/'Image'),'initrd':desc(b/'initramfs.cpio.gz'),'system_disk':dict(desc(b/'rootfs.squashfs.verity'),format='raw',verity_root_hash=args['dstack.rootfs_hash']),
  'resource_profiles':{'mini-4096':{'mem_mib':4096,'vcpus':1,'basis':'agent turns:4096MiB/1vCPU'}},'provenance':{'profile_id':'agent-turns-edit-v1','os_image_hash':osh}}
 ir=canon(image);(t/'image-manifest.json').write_bytes(ir)
-(t/'policy.json').write_bytes(canon({'schema':'dsmack-general-launcher/admission-policy/1','policy_id':'agent-turns-4096-1-900','notes':'agent turns',
+(t/'policy.json').write_bytes(canon({'schema':'dsmack-general-launcher/admission-policy/1','policy_id':'agent-turns-4096-1-7200','notes':'agent turns',
  'admitted_images':[{'image_id':osh,'manifest_sha256':hashlib.sha256(ir).hexdigest(),'admitted_by':'local:agent-turns'}],
- 'resource_limits':{'max_mem_mib':4096,'max_vcpus':1,'max_runtime_seconds':900},'device_contract':{'system':'vda','scratch':'vdb','workload':'vdc'}}))
+ 'resource_limits':{'max_mem_mib':4096,'max_vcpus':1,'max_runtime_seconds':7200},'device_contract':{'system':'vda','scratch':'vdb','workload':'vdc'}}))
 (t/'admission.json').write_bytes(canon({'admission_version':1,'allowed_os_image_hashes':[osh]}))
 (t/'challenge.bin').write_bytes(secrets.token_bytes(32))
 tpl=lambda n:{n+'_template_path':str(rt/'base'/(n+'-template.ext4')),n+'_template_sha256':args['dstack.%s_template_sha256'%n],n+'_template_bytes':(rt/'base'/(n+'-template.ext4')).stat().st_size}
 (t/'session.json').write_bytes(canon({'schema':'dsmack-general-launcher/session/3','policy_path':str(t/'policy.json'),'image_manifest_path':str(t/'image-manifest.json'),
  'checksum_manifest_path':str(b/'sha256sum.txt'),'metadata_path':str(b/'metadata.json'),'admission_path':str(t/'admission.json'),
  'compose_manifest_path':str(d/'workload/compose-manifest.json'),'profile':'mini-4096','workload_disk_path':str(t/'workload.img'),
- 'workload_sha256':fsha(t/'workload.img'),'workload_id':'agent-turns-edit-v1','runtime_seconds':900,
+ 'workload_sha256':fsha(t/'workload.img'),'workload_id':'agent-turns-edit-v1','runtime_seconds':7200,
  'private_input_path':str(t/'inputs.img'),'net_socket_path':str(t/'net.sock'),**tpl('scratch'),**tpl('result')}))
 net=subprocess.Popen([str(rt/'helper/gvproxy-darwin'),'-listen-qemu','unix://%s'%(t/'net.sock'),'-ssh-port','-1','-log-file',str(t/'gvproxy.log')])
 while not (t/'net.sock').exists():
  assert net.poll() is None,'gvproxy exited'
  time.sleep(0.1)
 try:subprocess.run(['/usr/bin/open','-n','-W','--stdout',str(t/'stdout.txt'),'--stderr',str(t/'stderr.txt'),str(r/'DsmackRunner.app'),
- '--args','hvf-v3',str(t/'out'),str(t/'session.json'),str(t/'challenge.bin'),str(r/'enrollment/keyId.txt')],check=True,timeout=1320)
+ '--args','hvf-v3',str(t/'out'),str(t/'session.json'),str(t/'challenge.bin'),str(r/'enrollment/keyId.txt')],check=True,timeout=7620)
 finally:net.terminate();net.wait()
 PY
 '''
@@ -119,8 +121,9 @@ c('enrollment present',lambda:None if all((r/'enrollment'/n).is_file() for n in 
 cmd=dict(x.split('=',1) for x in json.loads((r/'base/metadata.json').read_bytes())['cmdline'].split() if '=' in x)
 for n in ('scratch','result'):c('runtime %s template'%n,lambda:want(sha(r/'runtime/base'/(n+'-template.ext4')),cmd['dstack.%s_template_sha256'%n]))
 c('runtime gvproxy',lambda:None if os.access(r/'runtime/helper/gvproxy-darwin',os.X_OK) else 'missing')
-c('workload manifest is MANIFEST',lambda:want(sha(d/'workload/compose-manifest.json'),a['manifest']))
-c('workload disk is WORKLOAD',lambda:want(sha(d/'workload/workload.img'),a['workload']))
+for w,m,i in a['workloads']:
+ c(w+' manifest',lambda:want(sha(h/w/'workload/compose-manifest.json'),m))
+ c(w+' disk',lambda:want(sha(h/w/'workload/workload.img'),i))
 def token():
  s=os.lstat(h/a['credential'])
  if not stat.S_ISREG(s.st_mode) or stat.S_IMODE(s.st_mode)!=0o600:return 'not a 0600 regular file'
@@ -137,7 +140,7 @@ def doctor(args):
     lines = [f'{"ok" if MAC else "FAIL"} env DSMACK_MAC_HOST',
              'ok debugfs' if Path('/sbin/debugfs').exists() else 'FAIL debugfs: /sbin/debugfs missing']
     if MAC:
-        params = {'dir': MAC_DIR, 'cdhash': CDHASH, 'os_image': OS_IMAGE, 'manifest': MANIFEST, 'workload': WORKLOAD,
+        params = {'dir': WORKLOADS[None][0], 'cdhash': CDHASH, 'os_image': OS_IMAGE, 'workloads': list(WORKLOADS.values()),
                   'credential': CREDENTIAL, 'pools': POOLS}
         p = subprocess.run(['ssh', MAC, 'python3 -I - ' + shlex.quote(json.dumps(params))], input=MAC_CHECKS, capture_output=True, text=True)
         lines += p.stdout.splitlines() or [f'FAIL {MAC} reachable: ssh exit {p.returncode}']
@@ -162,8 +165,9 @@ def ssh(host, command, **kw):
     return subprocess.run(['ssh', host, command], check=True, **kw)
 
 
-def mac(request, inputs, out):
-    """Run the turn on the Mac. Returns the checked turn record."""
+def mac(request, inputs, out, kind):
+    """Run the turn on the Mac with WORKLOADS[kind]. Returns the checked turn record."""
+    MAC_DIR, MANIFEST, _ = WORKLOADS[kind]
     run_id = uuid.uuid4().hex[:12]
     t = f'{MAC_DIR}/t/{run_id}'
     ssh(MAC, f'mkdir -m700 -p {t} && tar -x -C {t}', input=bundle(request, inputs))
@@ -218,7 +222,7 @@ def run(args):
                               'inputs_sha256': snapshot(repo, out/'inputs'), 'state_in': None, **question})
     (out/'request.json').write_bytes(request)
     print('out:', out, file=sys.stderr)
-    record = mac(request, out/'inputs', out)
+    record = mac(request, out/'inputs', out, args.runs if args.answers else None)
     (out/'turn.json').write_text(json.dumps(record, indent=2))
     if args.answers:
         return print((out/'artifacts'/'verdict').read_text())

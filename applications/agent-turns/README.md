@@ -161,6 +161,13 @@ $M image --builder agent-turns --qualified qualified-claude-2.1.187 --out image-
 $M workload --image image-1 --base base-8783a3be --out workload-1                   # prints manifest and workload sha256
 ```
 
+A question turn (`run --answers`) exports a transcript per run and no patch, so
+it boots its own workload: `$M workload --image image-1 --base base-8783a3be
+--question-runs 3 --out workload-q3`, installed in `~/dsmack-agent-question-20261218`
+with `runner` linked to the edit dir's. The image layout and base bundle can be
+taken from any installed `workload.img`, which is a tar of `oci-layout/` and
+`base-bundle/` among others.
+
 Put the printed digests in `skill/dsmack-agent`, then install on the Mac in
 `~/dsmack-agent-turns-20261121`:
 

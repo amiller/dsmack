@@ -1,0 +1,27 @@
+// Container side: poll the loopback bridge for commands and run them in one working tab.
+import { apply, capture, go, probe } from './tab.js'
+const B = 'http://127.0.0.1:7900'
+
+// After a trait restart the worker can start polling before the first window opens; the working tab is made then.
+async function tab() { const [t] = await chrome.tabs.query({ active: true, windowType: 'normal' }); return t || chrome.tabs.create({}) }
+const ops = {
+  apply: async a => apply(a, (await tab()).id),
+  navigate: async a => { const t = await tab(); await go(t.id, a.url); return probe(t.id) },
+  capture: async () => capture(await tab()),
+  probe: async () => probe((await tab()).id),
+  screenshot: async () => ({ png: await chrome.tabs.captureVisibleTab({ format: 'png' }) }),
+}
+
+async function loop() {
+  for (;;) {
+    const r = await fetch(B + '/cmd')
+    if (r.status === 204) continue
+    const c = await r.json(); let out
+    try { out = { id: c.id, ok: true, result: await ops[c.op](c.args) } }
+    catch (e) { out = { id: c.id, ok: false, error: String(e?.stack || e) } }
+    await fetch(B + '/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) })
+  }
+}
+chrome.alarms.create('keepalive', { periodInMinutes: 0.5 })
+chrome.alarms.onAlarm.addListener(() => {})
+loop()

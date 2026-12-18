@@ -1,0 +1,57 @@
+# Loopback bridge between a client (sender, agent, tests) and the receiver extension in this container's browser.
+import json, subprocess, threading, time, uuid
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
+cmds, waiting, cv = [], {}, threading.Condition()
+gen = 0  # browser generation; a poll begun before a trait restart belongs to the old browser and gets nothing
+
+def run(op, args, timeout=90):
+    cid = uuid.uuid4().hex; ev = threading.Event(); waiting[cid] = [ev, None]
+    with cv: cmds.append({'id': cid, 'op': op, 'args': args}); cv.notify_all()
+    if not ev.wait(timeout): raise TimeoutError(f'{op}: no answer from the extension in {timeout}s')
+    return waiting.pop(cid)[1]
+
+def set_traits(t):
+    if t == json.load(open('/tmp/traits.json')): return False
+    json.dump(t, open('/tmp/traits.json', 'w'))
+    global gen
+    subprocess.run(['pkill', '-INT', '-x', 'chromium'], check=True)
+    while subprocess.run(['pgrep', '-x', 'chromium'], capture_output=True).returncode == 0: time.sleep(0.2)
+    with cv: gen += 1; cv.notify_all()
+    return True
+
+def next_cmd():
+    with cv:
+        g = gen
+        cv.wait_for(lambda: cmds or gen != g, timeout=20)
+        return cmds.pop(0) if cmds and gen == g else None
+
+class H(BaseHTTPRequestHandler):
+    def send(self, code, body=None):
+        self.send_response(code); self.send_header('Content-Type', 'application/json'); self.end_headers()
+        if body is not None: self.wfile.write(json.dumps(body).encode())
+    def body(self):
+        o = self.headers.get('Origin')
+        if o and not o.startswith('chrome-extension://'): raise PermissionError(f'origin {o} refused')
+        if self.headers.get('Content-Type') != 'application/json': raise PermissionError('JSON only')
+        return json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+    def do_GET(self):
+        if self.path == '/health': return self.send(200, {'ok': True})
+        if self.path == '/cmd':
+            c = next_cmd()
+            return self.send(200, c) if c else self.send(204)
+        self.send(404)
+    def do_POST(self):
+        try:
+            b = self.body()
+            if self.path == '/result':
+                w = waiting[b['id']]; w[1] = b; w[0].set(); return self.send(200, {})
+            if self.path == '/teleport':
+                restarted = set_traits(b['traits'])
+                return self.send(200, {'restarted': restarted, **run('apply', b)})
+            if self.path == '/run': return self.send(200, run(b['op'], b.get('args', {})))
+            self.send(404)
+        except Exception as e: self.send(400, {'ok': False, 'error': f'{type(e).__name__}: {e}'})
+    def log_message(self, *a): pass
+
+ThreadingHTTPServer(('0.0.0.0', 7900), H).serve_forever()

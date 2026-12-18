@@ -6,10 +6,11 @@ python3 /opt/bridge.py & python3 /opt/fixture.py &
 [ -f /tmp/traits.json ] || echo '{}' > /tmp/traits.json
 while true; do
   eval "$(python3 -c "
-import json,shlex;t=json.load(open('/tmp/traits.json'))
+import json,os,shlex;t=json.load(open('/tmp/traits.json'))
 print('W=%d H=%d'%tuple(t.get('screen',[1440,900])))
 f=['--user-agent='+t['userAgent']] if 'userAgent' in t else []
 if 'languages' in t: f+=['--lang='+t['languages'][0],'--accept-lang='+','.join(t['languages'])]
+f+=json.loads(os.environ.get('CHROMIUM_ARGS','[]'))
 print('TZ=%s'%shlex.quote(t.get('timeZone','UTC')));print('FLAGS=%s'%shlex.quote(' '.join(shlex.quote(x) for x in f)))")"
   export TZ
   Xvfb :1 -screen 0 ${W}x${H}x24 -nolisten tcp & XP=$!

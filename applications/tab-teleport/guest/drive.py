@@ -2,7 +2,7 @@
 """Drive the guest once it dials in: python3 drive.py <out dir> [link url]
 
 /v1/Attest with a fresh nonce (decoded with dstack-compat/guest_attest.py) and /v1/Info first, since they need no browser;
-then fixture login and probe, a screenshot, real X input (click and type) on the fixture, and the exit IP as the browser sees it (needs the WireGuard profile)."""
+then fixture login and probe, a screenshot, real X input (click and type) on the fixture, the exit IP as the browser sees it and a YouTube screenshot (both need the WireGuard profile)."""
 import base64, hashlib, json, os, sys, time, urllib.request
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'dstack-compat'))
@@ -45,3 +45,5 @@ assert typed['focused'] == 'hello' and typed['title'] == 'trusted:true', (typed[
 exit_ip = run('navigate', url='https://ipinfo.io/json')
 save('exit-ip.json', exit_ip['text'])
 (out/'exit-ip.png').write_bytes(base64.b64decode(run('screenshot')['png'].split(',', 1)[1]))
+run('navigate', url='https://www.youtube.com/')
+(out/'youtube.png').write_bytes(base64.b64decode(run('screenshot')['png'].split(',', 1)[1]))

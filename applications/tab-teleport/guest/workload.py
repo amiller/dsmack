@@ -79,6 +79,7 @@ def main():
     p.add_argument('repo', type=Path); p.add_argument('base', type=Path); p.add_argument('egress_bin', type=Path); p.add_argument('out', type=Path)
     p.add_argument('--wg-endpoint')
     a = p.parse_args()
+    a.repo, a.base, a.out = a.repo.resolve(), a.base.resolve(), a.out.resolve()
     a.out.mkdir(mode=0o700)
     build(a.egress_bin, a.out)
     digest = oci_layout(a.out)

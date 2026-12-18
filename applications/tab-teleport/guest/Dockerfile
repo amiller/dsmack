@@ -3,7 +3,8 @@
 ARG BROWSER
 FROM ${BROWSER}
 USER root
-RUN rm -rf /tmp /home/b && ln -s /workspace/state/tmp /tmp && ln -s /workspace/state/home /home/b
+RUN rm -rf /tmp /home/b && ln -s /workspace/state/tmp /tmp && ln -s /workspace/state/home /home/b \
+ && mkdir -p /workspace/state && chown b:b /workspace/state
 COPY dsmack-egress-arm64 /usr/local/bin/dsmack-egress
 COPY guest.sh link.py /opt/
 USER b

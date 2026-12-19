@@ -26,12 +26,13 @@ const CANARY_KINDS = ["Forgery", "Guest", "Runner", "Owner", "Oracle"];
 // "unchecked", never pass or fail; a 404 or an RPC disagreement is an answer and fails.
 export class Unchecked extends Error {}
 const reach = async (url, opts = {}) => {
-  let r;
-  try { r = await fetch(url, { ...opts, signal: AbortSignal.timeout(20000) }); } catch (e) { throw new Unchecked(`${url}: ${e.message}`); }
-  if (r.status === 403 || r.status === 429 || r.status >= 500) throw new Unchecked(`${url}: HTTP ${r.status} ${await r.text()}`);
-  return r;
+  let r, body;
+  try { r = await fetch(url, { ...opts, signal: AbortSignal.timeout(20000) }); body = new Uint8Array(await r.arrayBuffer()); }
+  catch (e) { throw new Unchecked(`${url}: ${e.message}`); }
+  if (r.status === 403 || r.status === 429 || r.status >= 500) throw new Unchecked(`${url}: HTTP ${r.status} ${dec.decode(body)}`);
+  return { ok: r.ok, status: r.status, body };
 };
-// One compare per repo, branch and commit per page or process: api.github.com allows 60 anonymous calls an hour.
+// One compare per repo, branch and commit per page or process (a failed one is retried): api.github.com allows 60 anonymous calls an hour.
 const compares = new Map();
 export const status = (l) => l.ok === true ? "pass" : l.ok === false ? "fail" : l.ok === null ? "fact" : "unchecked";
 
@@ -114,8 +115,8 @@ export function chainReader(rpcs) {
   const send = async (rpc, method, params) => {
     const res = await reach(rpc, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-    if (!res.ok) throw new Unchecked(`${rpc} ${method}: HTTP ${res.status} ${await res.text()}`);
-    const r = await res.json();
+    let r;
+    try { must(res.ok, `HTTP ${res.status}`); r = JSON.parse(dec.decode(res.body)); } catch (e) { throw new Unchecked(`${rpc} ${method}: ${e.message} ${dec.decode(res.body)}`); }
     // An RPC that pruned the evidence block's state answers with an error here.
     if (r.error) throw new Unchecked(`${rpc} ${method}: ${JSON.stringify(r.error)}`);
     return r.result;
@@ -213,12 +214,13 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
     for (const [p, b] of inputFiles) {
       const r = await reach(`https://raw.githubusercontent.com/${src.repo}/${src.commit}/${p}`);
       must(r.ok, `${p}: ${r.status} at ${src.commit}`);
-      must(eq(new Uint8Array(await r.arrayBuffer()), b), `${p} differs from ${src.repo}@${src.commit.slice(0, 7)}`);
+      must(eq(r.body, b), `${p} differs from ${src.repo}@${src.commit.slice(0, 7)}`);
     }
     // GitHub serves a fork's commits under the parent's name too, so the commit must be on one of the repo's own branches.
     const token = globalThis.process?.env?.GITHUB_TOKEN;
     const url = `https://api.github.com/repos/${src.repo}/compare/${src.branch}...${src.commit}`;
-    if (!compares.has(url)) compares.set(url, reach(url, token ? { headers: { authorization: `Bearer ${token}` } } : {}).then((r) => r.json()));
+    if (!compares.has(url)) compares.set(url, reach(url, token ? { headers: { authorization: `Bearer ${token}` } } : {}).then((r) => JSON.parse(dec.decode(r.body))));
+    compares.get(url).catch(() => compares.delete(url));
     const cmp = await compares.get(url);
     must(["identical", "behind"].includes(cmp.status), `${src.commit.slice(0, 7)} is not on ${src.repo} branch ${src.branch}: ${cmp.status ?? cmp.message}`);
     v("Source", `${src.repo} at ${src.commit}, on branch ${src.branch} (${cmp.status})`, `https://github.com/${src.repo}/tree/${src.commit}`);

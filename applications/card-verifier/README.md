@@ -28,6 +28,14 @@ any differs from the card (or the request's bound block is below `bound_block_mi
 In a browser or node, `verifyCard(load, { rpcs, expect })` from `verify.mjs` returns the same, with `load(name)`
 returning a card file's bytes.
 
+Another site can show a card's result in one line, linked to the full report:
+
+    <script type="module" src="https://dsmack-verify.socrates1024.workers.dev/embed.mjs"></script>
+    <dsmack-card src="https://…/card.tar" expect='{"answer":"alice"}'></dsmack-card>
+
+The element verifies the bundle in the reader's browser and sets `data-result` to pass, fail, unchecked or error
+(`site/embed-example.html`).
+
 The page also builds a tar (card, evidence, report, inputs, verifier source) with a `DISCUSS.md` that starts your
 own agent from the trusted and unchecked lists.
 

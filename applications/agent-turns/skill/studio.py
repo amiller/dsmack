@@ -12,6 +12,7 @@ import secrets
 import subprocess
 import sys
 import threading
+from urllib.parse import unquote
 
 SKILL = Path(__file__).resolve().parent
 VERIFIER = SKILL.parents[1]/'card-verifier'
@@ -24,7 +25,7 @@ def serve(root, port, recording, view_tree, leak_hits, staged_lines):
 
     def sub(*names):
         for n in names:
-            assert re.fullmatch(r'[\w.-]+', n) and n not in ('.', '..'), f'bad name {n!r}'
+            assert re.fullmatch(r'[\w.:-]+', n) and n not in ('.', '..'), f'bad name {n!r}'
         return root.joinpath(*names)
 
     def pages(name):
@@ -101,7 +102,7 @@ def serve(root, port, recording, view_tree, leak_hits, staged_lines):
             self.wfile.write(body)
 
         def route(self, table):
-            parts = self.path.split('?')[0].split('/')[1:]
+            parts = [unquote(p) for p in self.path.split('?')[0].split('/')[1:]]
             if parts[0] != token:
                 return self.send(403, b'forbidden\n', 'text/plain')
             rest = [p for p in parts[1:] if p] or ['studio.html']

@@ -1,111 +1,68 @@
 # Card verifier site
 
-Serve the repository root with `python3 -m http.server 8123`, then open
-`http://localhost:8123/applications/card-verifier/site/`. No build or install is needed.
+## The page is static and needs no build
+Run `python3 -m http.server` from `applications/card-verifier` and open
+`http://localhost:8000/site/`. The page needs no build or install.
+The deployed copy is built by `../deploy.sh`, which also serves
+`cards/<name>.tar` bundles and a `_headers` file allowing cross-origin use of
+`verify.mjs`, `attest.mjs`, `bundle.mjs`, `embed.mjs` and `cards/*`.
 
-## Pages and readers
+## A report reads from the result down to the raw files
+The library offers six example cards and controls for opening another card.
+Opening a card hides the library and moves those controls below the report.
+The report starts with the card kind and source, then the verification headline,
+question, reported answer and agent line. Counts and the verifier's claim follow,
+then the maker-selected Base Sepolia evidence block used to read registry state.
+Navigation leads to the expanded Not checked and Trusted lists.
 
-The index lists the supplied examples and offers a URL field, folder chooser,
-folder drop, and bundle upload. `?card=bounty-payee` opens a report directly;
-`?url=<encoded URL>` opens a remote card folder, card.json, or tar bundle.
-The report is a route in the same HTML page, so static hosting needs no rewrites.
-The Proton example is listed with its absence stated: this checkout contains only
-bounty-payee and browser-fixture. Its link will load it when supplied.
+Each check layer has expandable details describing what is checked and showing
+values read and source links. Results are pass, fail, fact or could not check.
+Failed and unchecked layers start expanded. A network error or refused read
+shows a layer as could not check, never pass or fail. Facts have a separate count.
 
-A checker arriving at a report sees the question, answer and agreement count,
-model and CLI version, then passed/failed/fact counts. These are separate claims:
-a reported answer is not a statement that the answer is true. The evidence block
-and its maker-selected status follow. No overall grade is assigned.
+Readable evidence follows with the prompt and run details, including rationales,
+citations and tool results. Guest configuration and input hashes precede full
+contents of every loaded file, shown as text or hex with original-byte downloads.
+Before sharing addresses the maker: everything in the card travels with it and
+nothing is redacted. Cards are not published by default; the maker chooses recipients.
+Record and view cards then show Record and view, followed by download buttons.
+The layout wraps long values, uses native expandable sections and visible keyboard
+focus, and follows the system light or dark preference.
 
-A skeptic can jump to layers and expand the exact values and source links. The
-prompt, each run's model, rationale, citations, full tool results, input hashes,
-and guest services are readable below. Every loaded evidence file has a full
-text or hex view and a byte-preserving download. The report and tagged bundle
-can be downloaded for an independent agent. HTML and other input content is
-shown as text, never executed. External links accept HTTP(S) only.
+## The three card kinds differ in eyebrow, agent line and one section
+The eyebrow identifies an Agent-check card, Record card or View card.
+The agent line shows the model and pinned Claude Code or Codex version, with the
+aggregation rule when present. An agent-check card reports the verdict from N
+runs over a prompt and input files or a browser tab in an attested dsmack guest VM
+on an App Attest Mac. It has no Record and view section.
 
-A maker jumps to “Before sharing” and then the complete file views. The view
-names what travels with the card: requests, answers, transcripts, tool results,
-input files, manifest, identifiers, launch evidence, and attestation. It calls
-out browser state, account details, chat titles and encoded screenshots as
-things to inspect. It does not infer absence of secrets from private environment
-names or offer redaction: changing evidence can break its binding.
+A record card describes a run given a brief and a private browser tab absent from
+the card. The browser service seals snapped pages and the transcript into a
+recording encrypted to a recipient key. Record and view shows the recipient,
+index hash C, ciphertext SHA-256, snapshots and run details. Page origins and
+guest-clock times are visible; page contents are absent.
 
-## Information order
+A view card answers one question over files staged by the recording's key holder.
+It includes its record card in `record/`. Record and view repeats the question and
+answer and shows the Recording layer result and values. The verifier verifies the
+record card in full, checks its attestation SHA-256 and C against the view request,
+and checks that the view ran after the record using the blocks bound by each request.
+The verdict names the staged files. View transcripts expose what the agent read
+from those files; unstaged files remain outside the view card.
+Cards report agent conclusions without establishing their truth or identifying a
+person, account or Mac. The Mac key is enrolled in a registry without a tie to a
+person or place. Run timing is established only as after a bound block.
 
-1. Question; reported answer and run agreement; model and version.
-2. Passed, failed and fact-layer counts; full verifier claim; evidence block.
-3. Navigation and the complete Not checked and Trusted lists, both expanded.
-4. Layer details: result, what is checked, values, readable links, error.
-   Failed layers start expanded. Facts are never styled or counted as passes.
-5. Prompt, runs, input hashes, guest configuration and all original files.
-6. Maker disclosure review, chain status, bundle and text-report downloads.
+## Evidence loads from an example, a URL, a folder or a bundle
+The page uses `../verify.mjs`, the same module as the node CLI. It reads Base
+Sepolia through two RPC operators that must agree, and GitHub for named source
+commits. `?card=` selects a bundled example; `?url=` accepts a folder, `card.json`
+or `.tar` URL, and `&expect=` takes the JSON object `--expect` takes, adding an Expectations layer. A folder or bundle can also be chosen or dropped. Local files stay
+in browser memory. URL reads omit credentials and require browser access through
+CORS. Links accept only HTTP or HTTPS. Evidence content is shown as text.
 
-Trusted and Not checked are the module's words, including source links. They are
-not collapsed into a badge or shortened to a reassuring summary. Network errors
-remain failed checks; unsupported or incomplete cards produce a visible error
-without a stale report. The page uses system fonts, a single-column reading
-order, native details elements, visible keyboard focus, wrapping hashes, and
-system light/dark preference.
-
-## Loading evidence
-
-The site imports `../verify.mjs` unchanged and supplies its byte loader. Built-in
-RPC selection and verification remain entirely in that module. URL evidence is
-fetched without credentials, with CORS enforced by the browser. File paths are
-relative to the chosen folder. Network URL loads time out after 20 seconds;
-RPC calls follow the module's own behavior. Local files remain in memory; the
-module still makes its RPC and, for source-backed cards, GitHub reads.
-
-Folder selection strips the one containing directory and requires exactly one
-card.json. Folder drop walks all directory batches, including nested inputs.
-Nothing is stored in browser storage. Reloading a local report requires loading
-its files again. There is no tracking or third-party UI dependency.
-
-The site's bundle format is an uncompressed ustar archive of regular files,
-with a root `BUNDLE_FORMAT` containing `dsmack.card-bundle/1`. Evidence paths are
-identical to the card folder. Export adds report.txt, DISCUSS.md, and the two
-verifier modules. Import ignores saved reports and recomputes from evidence.
-The reader checks tar header checksums, entry bounds, duplicate paths and path
-traversal to avoid ambiguous evidence loads; it does not extract files to disk.
-The writer supports paths up to 100 UTF-8 bytes and reports longer paths as an
-error. The reader also supports ustar prefix fields. ZIP, compressed tar and the
-old untagged discussion archive are not this format. The tag is a proposed
-shared container, not a new card schema or a provenance manifest.
-
-## Record → views
-
-The current module accepts agent-check cards only. The report therefore states
-that no record/view relationship has been checked. It never reads an arbitrary
-card field and displays it as a verified connection.
-
-Once supported, a record report starts with captured URLs and times, encrypted
-recording commitment C, freshness and check counts. Below it, an accessible list
-shows `Record → View: question → answer` for each supplied view. A view report
-starts with its question and answer and immediately links back to its record.
-Each edge shows its own result: record reference matches, C matches, or missing
-record / failed check. A record's passing checks do not propagate to a view.
-Unknown views cannot be discovered by a static site without a supplied index;
-only supplied relationships will be listed. The maker sees precisely the
-public URLs, times, commitment and answer excerpts; encrypted recordings are
-not included automatically in public bundles.
-
-## Needs from verify.mjs
-
-- The browser-proton-fixture evidence and its supported workload entry. Neither
-  is in this checkout; copying or fabricating a different card would not test it.
-- Record and view schemas, workload support, normalized type and public fields,
-  record identifier, recording commitment C, and independently checked chain
-  relationships. Specify whether C commits to ciphertext or decrypted recording
-  bytes and how a view establishes the correspondence.
-- A loader contract for referenced record cards and explicit missing-reference
-  results, rather than a site-level check outside the shared verifier.
-- Digest-to-content references for values currently returned without links:
-  image bytes, receipt evidence and decoded attestation fields. The site exposes
-  the existing values and all supplied bytes but cannot invent missing bodies.
-- Structured incomplete results when parsing fails, and cancellation/timeouts
-  for RPC requests. Currently a rejected verification yields an error rather
-  than per-layer counts.
-- A shared bundle reader in the CLI if the sprint requires direct CLI bundle
-  input. The current CLI takes a directory; the site container can be extracted
-  to one without changing the evidence bytes.
+## Downloads carry the files, the report and the verifier
+Each loaded file can be downloaded as original bytes. Download text report saves
+`report.txt`. Download card bundle saves a `.tar` containing loaded evidence,
+`BUNDLE_FORMAT`, `report.txt`, `DISCUSS.md` and the verifier modules `verify.mjs`,
+`attest.mjs` and `bundle.mjs`. Loading a bundle runs verification again.

@@ -12,7 +12,7 @@ what the verification trusts and what it does not establish. It has no imports o
     node verify.mjs cards/bounty-payee --json --expect expect.json   # for a program; see below
     node test.mjs bounty-payee                          # the card passes; tampered copies fail at the right layer
     python3 -m http.server 8000                         # the same report as a page:
-    open http://127.0.0.1:8000/site/?card=bounty-payee  # &rpc=URL adds an RPC
+    open http://127.0.0.1:8000/site/?card=bounty-payee  # &rpc=URL adds an RPC; &expect=<JSON> as --expect
     ./deploy.sh                                         # serves the committed HEAD at https://dsmack-verify.socrates1024.workers.dev
     CARD_SITE=https://dsmack-verify.socrates1024.workers.dev node test.mjs bounty-payee   # compares with the deployed cards/<card>.tar
 

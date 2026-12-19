@@ -13,9 +13,10 @@ def run(op, args, timeout=90):
 
 def set_traits(t):
     if t == json.load(open('/tmp/traits.json')): return False
-    json.dump(t, open('/tmp/traits.json', 'w'))
     global gen
+    # Stop first: if no chromium has started yet this fails before the new traits are written, and the caller retries.
     subprocess.run(['pkill', '-INT', '-x', 'chromium'], check=True)
+    json.dump(t, open('/tmp/traits.json', 'w'))
     while subprocess.run(['pgrep', '-x', 'chromium'], capture_output=True).returncode == 0: time.sleep(0.2)
     with cv: gen += 1; cv.notify_all()
     return True

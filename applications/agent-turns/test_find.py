@@ -25,18 +25,21 @@ if mode == 'direct-oauth':
     assert os.environ['HTTPS_PROXY'] == 'http://192.0.2.3:18443'
     assert 'ANTHROPIC_AUTH_TOKEN' not in os.environ
 model = 'claude-other' if mode == 'swap' else sys.argv[sys.argv.index('--model') + 1]
-tool = {'bash': 'Bash', 'edit': 'Edit'}.get(mode, 'Grep')
+tool = {'bash': 'Bash', 'browser': 'Bash', 'edit': 'Edit'}.get(mode, 'Grep')
+if mode == 'browser':
+    tools, allowed = sys.argv[sys.argv.index('--tools') + 1], sys.argv[sys.argv.index('--allowedTools') + 1]
+    assert (tools, allowed) == ('Read,Bash', 'Read,Bash(tt:*)'), (tools, allowed)
 if mode == 'edit':
     with open('src/a.py') as f: text = f.read()
     with open('src/a.py', 'w') as f: f.write(text.replace('return 1', 'return 2'))
     with open('NOTES.md', 'w') as f: f.write('f returns 2\\n')
 line = 99 if mode == 'badline' else 2
-verdict = {'answer': 'yes', 'rationale': 'checked', 'citations': [{'path': 'src/a.py', 'line': line}]}
+verdict = {'answer': 'yes', 'rationale': 'checked', 'citations': [] if mode == 'browser' else [{'path': 'src/a.py', 'line': line}]}
 for event in [{'type': 'system', 'subtype': 'init', 'model': model},
               {'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'tool_use', 'name': tool}]}},
               {'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'text', 'text': 'x'}]}},
               {'type': 'result', 'subtype': 'success', 'is_error': False, 'num_turns': 2,
-               'result': json.dumps(verdict)}]:
+               'result': ('Seen.\\n\\n' if mode == 'browser' else '') + json.dumps(verdict)}]:
     print(json.dumps(event))
 '''
 
@@ -48,7 +51,7 @@ class FindTest(unittest.TestCase):
         self.inputs = self.tmp/'inputs'
         (self.inputs/'src').mkdir(parents=True)
         (self.inputs/'src'/'a.py').write_text('def f():\n    return 1\n')
-        os.environ['DSMACK_SENTINEL_ENDPOINT'] = 'http://10.0.2.2:8100/tok'
+        os.environ['SENTINEL_ENDPOINT'] = 'http://10.0.2.2:8100/tok'
         self.spec = {'schema': 'dsmack-agent-turn/1', 'prompt': 'Does f return 1?', 'state_in': None,
                      'answers': ['yes', 'no', 'unclear'], 'runs': 3, 'aggregate': 'unanimous',
                      'agent': {'cli_version': '2.1.187', 'cli_sha256': None,
@@ -73,7 +76,7 @@ class FindTest(unittest.TestCase):
         self.assertEqual(self.run_mode('oauth')['answer'], 'yes')
 
     def test_inference_cli_preserves_native_oauth_and_proxy(self):
-        with mock.patch.dict(os.environ, {'DSMACK_SENTINEL_ENDPOINT': 'https://api.anthropic.com',
+        with mock.patch.dict(os.environ, {'SENTINEL_ENDPOINT': 'https://api.anthropic.com',
                                          'CLAUDE_CODE_OAUTH_TOKEN': 'DUMMY-INFERENCE',
                                          'HTTPS_PROXY': 'http://192.0.2.3:18443'}):
             self.assertEqual(self.run_mode('direct-oauth')['answer'], 'yes')
@@ -90,6 +93,14 @@ class FindTest(unittest.TestCase):
         subprocess.run(['git', 'apply', str(out/'patch')], cwd=local, check=True)
         self.assertEqual((local/'src'/'a.py').read_text(), 'def f():\n    return 2\n')
         self.assertEqual((local/'NOTES.md').read_text(), 'f returns 2\n')
+
+    def test_browser_turn_teleports_each_run_and_allows_only_tt(self):
+        (self.inputs/'tab.json').write_text('{"url": "http://localhost:8000/"}')
+        self.spec |= {'tab': 'tab.json', 'inputs_sha256': find.tree_digest(self.inputs)}
+        self.spec['agent']['tools'] = ['Read', find.BROWSER_TOOL]
+        with mock.patch.object(find, 'teleport') as teleport:
+            self.assertEqual(self.run_mode('browser')['run_answers'], ['yes']*3)
+        self.assertEqual(teleport.call_args_list, [mock.call({'url': 'http://localhost:8000/'})]*3)
 
     def test_substituted_model_refused(self):
         with self.assertRaisesRegex(ValueError, 'model mismatch'):

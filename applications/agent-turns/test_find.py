@@ -72,6 +72,11 @@ class FindTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.tmp/'out-ok').iterdir()),
                          sorted(['verdict'] + [f'run-{n}-{k}' for n in (1, 2, 3) for k in ('transcript', 'verdict')]))
 
+    def test_bound_block_passes_through(self):
+        # dsmack-agent run adds bound_block to every request; the pinned images' find.py must run it unchanged.
+        self.spec['bound_block'] = {'number': 1, 'hash': '0x' + '00'*32}
+        self.assertEqual(self.run_mode('ok')['answer'], 'yes')
+
     def test_cli_uses_oauth_mode_through_local_sentinel(self):
         self.assertEqual(self.run_mode('oauth')['answer'], 'yes')
 

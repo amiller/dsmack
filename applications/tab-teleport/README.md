@@ -31,7 +31,7 @@ The bridge accepts only JSON with no web-page origin, so pages open in your own 
 ## Attested guest on a Mac
 
 `guest/` runs the same browser as a networked dsmack workload. The guest rootfs is read-only, so the guest image moves
-`/tmp` and the home directory onto the state volume. Chromium runs with `--no-sandbox` and sends every connection, DNS included, through `dsmack-egress local` on 127.0.0.1:1080, a SOCKS5
+`/tmp` and the home directory to `$PRIVATE`, by default the state volume. Chromium runs with `--no-sandbox` and sends every connection, DNS included, through `dsmack-egress local` on 127.0.0.1:1080, a SOCKS5
 server on a userspace WireGuard netstack. The WireGuard profile is the private input `WG_PROFILE`. The measured egress
 allows only the WireGuard endpoint over UDP and the host link.
 
@@ -68,3 +68,14 @@ python3 sender/teleport.py --browser brave --domain youtube.com --url https://ww
 
 The Mac's host link relays the bundle into the guest, so on someone else's Mac the bundle must instead be sealed to
 the guest's key (`/v1/GetSecret`).
+
+## Send a tab to an agent turn
+
+An [agent turn](../agent-turns/README.md#browser-questions) runs this guest image, built with `PRIVATE=/run/dsmack`, as
+the browser of a Claude Code agent that answers a question about the tab. `--emit` writes the bundle to stdout, and the
+Mac takes it as a private input of the next turn and deletes it after that run:
+
+```
+python3 sender/teleport.py --browser brave --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude.json'
+DSMACK_MAC_HOST=mini-mesh python3 ../agent-turns/skill/dsmack-agent run --tab-secret claude --prompt 'Which plan is paid this month?' --answers 'Pro,Max 5x,Max 20x,Team,Enterprise,none,unclear' --runs 3 --tools 'Read,Bash(tt:*)' --out claude-billing-card-1
+```

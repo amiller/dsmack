@@ -241,7 +241,7 @@ def run(spec, inputs, output, cli):
     cwd = Path(tempfile.mkdtemp()) if browsing else inputs
     for index in range(spec['runs']):
         if browsing:
-            teleport(json.loads((inputs/spec['tab']).read_bytes()))
+            teleport()
         result, models, turns = agent_run(cli, agent, text, cwd, output/f'run-{index+1}', endpoint, index == 0)
         observed.update(models)
         verdict = admit_verdict(result, spec['answers'], inputs) | {'num_turns': turns, 'observed_models': models}
@@ -290,11 +290,13 @@ def until(what, fn, seconds=600):
             time.sleep(5)
 
 
-def teleport(tab):
-    """Apply a tab-teleport bundle in the browser before a run. The first apply restarts Chromium with the tab's
-    traits and can fail while the browser starts or restarts, so it is repeated: applying is idempotent."""
+def teleport():
+    """Apply the turn's tab in the browser before a run. The tab reaches only the browser service, from the private
+    input disk, so the request posts an empty bundle and the bridge applies the stored one. The first apply restarts
+    Chromium with the tab's traits and can fail while the browser starts or restarts, so it is repeated: applying is
+    idempotent."""
     import tt
-    until('teleport', lambda: tt.post('/teleport', tab))
+    until('teleport', lambda: tt.post('/teleport', {}))
 
 
 def wait_for_sentinel(endpoint, seconds=60):

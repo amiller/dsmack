@@ -31,6 +31,9 @@ TREE_PARTS = 8
 ENVS = {'TURN': 'agent', **{f'TREE_{i}': 'agent' for i in range(TREE_PARTS)},
         'SENTINEL_ENDPOINT': 'agent', 'SENTINEL_TOKEN': 'sentinel', 'SENTINEL_CREDENTIAL': 'sentinel'}
 REQUIRED = ['TURN', 'TREE_0', 'SENTINEL_ENDPOINT', 'SENTINEL_TOKEN', 'SENTINEL_CREDENTIAL']
+# A browser turn's tab and WireGuard profile reach only the browser service; the tab is split like the snapshot.
+TAB_PARTS = 8
+BROWSER_ENVS = {'WG_PROFILE': 'browser', **{f'TAB_{i}': 'browser' for i in range(TAB_PARTS)}}
 PARENT = 'sha256:dedc08251681f537d3c4fc8d3e9a3bc70f666bf979946e6daadee35178f0c418'  # qualified Claude Code 2.1.187
 AGENT_TURNS = 'sha256:d4fcf41e60510335d109f3ec843da6dab8a813ef8ba4dc854c44423d8f075bed'  # the installed image, parent of --browser
 PYTHON = '304aa87a76ebb13fd22d253ac157f14980ff2cdb23e6274f3b045571405e07dc'  # /usr/bin/python3.11 in PARENT
@@ -88,7 +91,7 @@ def base_vm(base):
                 rootfs_sha256=file_sha(base/'rootfs.squashfs.verity'), verity_root_hash=root)
 
 
-def manifest(digest, base, artifacts=ARTIFACTS, timeout_s=550, browser=None):
+def manifest(digest, base, artifacts=ARTIFACTS, timeout_s=550, browser=None, wg_endpoint=None):
     image = f'127.0.0.1:5005/{REPO}@{digest}'
     python = ['/usr/bin/python3.11', '-B']
     services = {
@@ -98,23 +101,31 @@ def manifest(digest, base, artifacts=ARTIFACTS, timeout_s=550, browser=None):
                   'environment': {'TMPDIR': '/workspace/state'},
                   'volumes': ['state:/workspace/state:rw', 'artifacts:/workspace/artifacts:rw', '/var/run/dstack.sock:/var/run/dstack.sock:ro']},
         'sentinel': {'image': image, 'read_only': True, 'entrypoint': python + ['/opt/agent-turns/sentinel_env.py']}}
+    envs, required, egress = ENVS, REQUIRED, {'sentinel': SENTINEL_EGRESS}
     if browser:
-        # The tab-teleport guest image with no host link and no egress: the agent reaches its bridge on browser:7900.
+        # The tab-teleport guest image (built with PRIVATE=/run/dsmack) with no host link: the agent reaches its bridge on
+        # browser:7900. Its profile and the tab live in /run/dsmack, which no other service mounts, and it reaches the web
+        # only through WireGuard to wg_endpoint.
+        sys.path.insert(0, str(ROOT/'applications/tab-teleport/guest'))
+        from workload import CHROMIUM
         services['browser'] = {'image': f'127.0.0.1:5005/tab-teleport@{browser}', 'read_only': True, 'entrypoint': ['/opt/guest.sh'],
-                               'environment': {'VIEW': 'none', 'CHROMIUM_ARGS': '["--no-sandbox"]'},
-                               'volumes': ['state:/workspace/state:rw']}
+                               'environment': {'VIEW': 'none', 'CHROMIUM_ARGS': json.dumps(CHROMIUM)},
+                               'volumes': ['/run/dsmack:/run/dsmack:rw']}
+        host, port = wg_endpoint.rsplit(':', 1)
+        envs, required = ENVS | BROWSER_ENVS, REQUIRED + ['WG_PROFILE', 'TAB_0']
+        egress['browser'] = [{'destination': f'{host}/32', 'protocol': 'udp', 'port': int(port)}]
     return canonical({
         'manifest_version': 4, 'name': SELECTOR, 'runner': RUNNER, 'base_vm': base_vm(base),
         'harness': {'name': 'python-application', 'path': '/usr/bin/python3.11', 'sha256': PYTHON, 'version': 'agent-turns-2',
                     **({'auxiliary_services': ['browser']} if browser else {})},
         'image_platform': {'architecture': 'arm64', 'os': 'linux'},
         'docker_compose_file': canonical({'services': services}).decode(),
-        'allowed_envs': [{'name': n, 'audience': 'workload', 'services': [s]} for n, s in ENVS.items()],
-        'required_envs': REQUIRED,
+        'allowed_envs': [{'name': n, 'audience': 'workload', 'services': [s]} for n, s in envs.items()],
+        'required_envs': required,
         'allowed_files': [],
         'runtime_inputs': {'env': {'mode': 'inject'}, 'stdin': {'max_bytes': 0, 'mode': 'none'},
                            'user_config': {'max_bytes': 0, 'mode': 'none'}},
-        'network': {'mode': 'nat', 'listen_ports': [], 'egress': [], 'service_egress': {'sentinel': SENTINEL_EGRESS}},
+        'network': {'mode': 'nat', 'listen_ports': [], 'egress': [], 'service_egress': egress},
         'limits': {'output_max_bytes': 16 << 20, 'timeout_s': timeout_s, 'workspace_max_bytes': 1 << 30 if browser else 256 << 20},
         'outputs': {'completion_service': 'agent', 'capture': ['stdout', 'stderr'],
                     'artifacts': [{'name': n, 'path': '/workspace/artifacts/' + n} for n in artifacts]}})
@@ -141,7 +152,7 @@ def workload(args):
         browser = merge(args.image, args.browser, image)
     if args.question_runs:
         runs = [f'run-{i}-transcript' for i in range(1, args.question_runs + 1)]
-        raw = manifest(digest, args.base, runs + ['verdict', 'attestation'], QUESTION_TIMEOUT_S, browser)
+        raw = manifest(digest, args.base, runs + ['verdict', 'attestation'], QUESTION_TIMEOUT_S, browser, args.wg_endpoint)
     else:
         raw = manifest(digest, args.base)
     (args.out/'compose-manifest.json').write_bytes(raw)
@@ -170,6 +181,7 @@ def main():
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--question-runs', type=int, help='a read-only question workload for requests with this many runs')
     p.add_argument('--browser', type=Path, help='with --question-runs: OCI layout of the tab-teleport guest image, run as the browser service')
+    p.add_argument('--wg-endpoint', help='with --browser: IP:PORT of the WireGuard endpoint, the browser service\'s only egress')
     p.set_defaults(func=workload)
     args = parser.parse_args()
     for name, value in vars(args).items():

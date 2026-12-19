@@ -170,30 +170,50 @@ taken from any installed `workload.img`, which is a tar of `oci-layout/` and
 
 ### Browser questions
 
-A browser question (`run --tab tab.json --answers ... --runs 3 --tools 'Read,Bash(tt:*)'`)
-asks the agent about a teleported tab. The request's `tab` names the
-[tab-teleport](../tab-teleport/README.md) bundle in the inputs tree, so it travels on
-the private input disk and `inputs_sha256`, and with it `report_data`, binds it.
-The compose gets a third service, `browser`: the tab-teleport guest image with no
-host link and no egress. Before each run `find.py` posts the bundle to its bridge
-(`/teleport`), and the agent, started in an empty directory, drives the browser only
-through `tt` (`tt.py`), which prints a page's URL, title and text but never its
-cookies, saves screenshots for the Read tool, and sends real X input. Claude Code
-allows Bash for `tt` and nothing else. All services share the `state` volume, so the
-agent's Read tool can also reach the browser profile there.
+A browser question (`run --tab-secret NAME --answers ... --runs 3 --tools 'Read,Bash(tt:*)'`)
+asks the agent about a teleported [tab-teleport](../tab-teleport/README.md) tab. The tab is a
+secret, so it is not an input: `teleport.py --emit` writes it to the Mac as
+`~/.dsmack/private-inputs/tab-NAME.json`, the Mac puts it on the private input disk as
+`TAB_0`, `TAB_1`, ... (the gzipped bundle in base64) for the `browser` service alone, and
+deletes the file when the run ends. The request carries `"tab": true` and no tab, so the
+tab is in neither `inputs_sha256` nor the outputs.
 
-The agent image is the installed one with this checkout's `find.py` and `tt.py` on
-top (`browser.Dockerfile`):
+The compose gets a third service, `browser`: the tab-teleport guest image built with
+`PRIVATE=/run/dsmack`, with no host link. Every service of a compose shares the `state`,
+`artifacts` and `shared` volumes and the uid 1000, so the browser keeps `/tmp`, its Chromium
+profile and the stored tab in the guest's `/run/dsmack`, which only the browser service mounts.
+It reaches the web only through `dsmack-egress local`, a SOCKS5 server on a userspace
+WireGuard netstack, with the Mac's Proton profile (`~/.config/egress/wg-tab-teleport-mini.conf`)
+as the private input `WG_PROFILE`; its measured egress is UDP to the Proton endpoint. The
+sentinel alone reaches api.anthropic.com and the agent has no egress. Before each run
+`find.py` posts an empty bundle to the bridge's `/teleport`, which applies the stored tab, and
+the agent, started in an empty directory, drives the browser only through `tt` (`tt.py`),
+which prints a page's URL, title and text but never its cookies, saves screenshots for the
+Read tool, and sends real X input. Claude Code allows Bash for `tt` and nothing else.
+
+The agent image is the installed one with this checkout's `find.py` and `tt.py` on top
+(`browser.Dockerfile`). In `tab-teleport/guest`, with `dsmack-egress-arm64` built as in its README:
 
 ```sh
 $M image --browser --builder agent-turns --parent <oci-layout of sha256:d4fcf41e…> --out image-b
-python3 -c 'import sys,workload;from pathlib import Path;print(workload.oci_layout(Path(sys.argv[1])))' browser   # in tab-teleport/guest, after docker save of the guest image to browser/image.tar
-$M workload --image image-b --base base-8783a3be --question-runs 3 --browser browser/image --out workload-b
+docker buildx build --builder default --platform linux/arm64 --load -t tab-teleport-browser:arm64 -f ../browser/Dockerfile ..
+docker buildx build --builder default --platform linux/arm64 --load --build-arg BROWSER=tab-teleport-browser:arm64 \
+  --build-arg PRIVATE=/run/dsmack -t tab-teleport-guest:agent .
+docker save tab-teleport-guest:agent > <work>/browser/image.tar
+python3 -c 'import sys,workload;from pathlib import Path;print(workload.oci_layout(Path(sys.argv[1])))' <work>/browser
+$M workload --image image-b --base base-8783a3be --question-runs 3 --browser <work>/browser/image \
+  --wg-endpoint 146.70.202.18:51820 --out workload-b
 ```
 
-installed in `~/dsmack-agent-browser-20261218` like the question workload. The base is
-8783a3be because its validator knows `network.service_egress`, so the sentinel alone
-has egress; the browser guest's own base 7c1ebf67 has the same kernel and initrd.
+installed in `~/dsmack-agent-browser-proton-20261218` like the question workload. The base is
+8783a3be because its validator knows `network.service_egress` and the `/run/dsmack` mount.
+
+A claude.ai card, from the repo root on the laptop, with the billing page open in Brave:
+
+```sh
+python3 applications/tab-teleport/sender/teleport.py --browser brave --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude.json'
+DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --tab-secret claude --prompt 'Which plan is paid this month?' --answers 'Pro,Max 5x,Max 20x,Team,Enterprise,none,unclear' --runs 3 --tools 'Read,Bash(tt:*)' --out local-data/claude-billing-card-1
+```
 
 Put the printed digests in `skill/dsmack-agent`, then install on the Mac in
 `~/dsmack-agent-turns-20261121`:

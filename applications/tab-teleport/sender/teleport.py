@@ -4,9 +4,10 @@
   python3 teleport.py --browser brave --domain youtube.com --url https://www.youtube.com/ --dev
 
 yt-dlp decrypts cookie values; the cookie database gives the attributes yt-dlp drops (HttpOnly, SameSite,
-session). localStorage comes from the profile's LevelDB. The bundle goes straight to the bridge, never to disk.
+session). localStorage comes from the profile's LevelDB. The bundle goes straight to the bridge, never to disk, or with
+--emit to stdout, to pipe it to the Mac for an agent turn (dsmack-agent run --tab-secret).
 """
-import argparse, json, os, re, sqlite3, subprocess, urllib.error, urllib.request
+import argparse, json, os, re, sqlite3, subprocess, sys, urllib.error, urllib.request
 from urllib.parse import urlsplit
 from yt_dlp.cookies import extract_cookies_from_browser, _get_chromium_based_browser_settings
 from chrome_localstorage import read_localstorage
@@ -46,13 +47,17 @@ def main():
     a.add_argument('--url', required=True); a.add_argument('--to', default='http://127.0.0.1:7901')
     a.add_argument('--dev', action='store_true', help='receiver is the unattested dev container on this machine')
     a.add_argument('--pins', default=os.path.join(os.path.dirname(__file__), 'guest-pins.json'), help='attested receiver pins')
+    a.add_argument('--emit', action='store_true', help='write the bundle to stdout instead of sending it')
     a = a.parse_args()
-    if not a.dev: print('attested receiver:', guest_check.check(json.load(open(a.pins)), lambda p, body: post(a.to, p, body)))
+    out, sys.stdout = sys.stdout, sys.stderr  # with --emit, stdout carries only the bundle
+    if not (a.dev or a.emit): print('attested receiver:', guest_check.check(json.load(open(a.pins)), lambda p, body: post(a.to, p, body)))
     u = urlsplit(a.url); origin = f'{u.scheme}://{u.netloc}'
     ls_dir = os.path.join(_get_chromium_based_browser_settings(a.browser)['browser_dir'], a.profile, 'Local Storage', 'leveldb')
     b = {'url': a.url, 'origin': origin, 'cookies': cookies(a.browser, a.profile, a.domain),
          'storage': {'local': read_localstorage(ls_dir, origin), 'session': {}}, 'traits': traits(a.browser, a.profile)}
-    print(f"{len(b['cookies'])} cookies, {len(b['storage']['local'])} localStorage keys, traits {b['traits']}")
+    raw = json.dumps(b)
+    print(f"{len(b['cookies'])} cookies, {len(b['storage']['local'])} localStorage keys, {len(raw)} bytes, traits {b['traits']}")
+    if a.emit: return out.write(raw)
     print(post(a.to, '/teleport', b))
 
 def post(to, path, body):

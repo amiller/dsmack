@@ -39,17 +39,17 @@ SELECTOR = 'agent-turns-edit-v1'
 # 'browser' for a 3-run browser question (mac.py workload --question-runs 3 --browser --wg-endpoint 146.70.202.18:51820,
 # agent image sha256:77211b38…, browser image sha256:dfd217d6…),
 # 'record' for a record turn (--record --browser, same endpoint) and 'view' for a 3-run view (--question-runs 3), both
-# on agent image sha256:59de96a3…; the record's browser image is sha256:e68aaf48….
+# on agent image sha256:ada98efe…; the record's browser image is sha256:e68aaf48….
 WORKLOADS = {None: ('dsmack-agent-turns-20261121', 'cd747238c3cfadbf9da00cce304c219f40d87fcacb80c6d49a2ca8e34104dcd4',
                     '414aad9924caf6191623abd57fa23a423f8f36a66320064a01bc4158e4f5642b'),
              3: ('dsmack-agent-question-20261218', 'a503c76072427c05cc7ba601d818ecef1e4dac4c5640029bd43140b4a177b1df',
                  'c5821010669495c84fb269891098a55d771ac9036ae4404ad89be6bd30b9468b'),
              'browser': ('dsmack-agent-browser-proton-20261218', '9bb8e2c572c612cc7ef2a19a3e732d31d91f2c41bf23b0dc0e1ac3e7772c79d0',
                          '5c3ee236e459067199246d4344c7ae3346376d8713f3cb7c7acebde73e57701a'),
-             'record': ('dsmack-agent-record-20261218', 'a9fb55c9224cdb866ce1021faf82a67997b88e3198f3e6f0ef7d7e62b3535386',
-                        '486512f4d683e5c4373de050782117b92f3b74aa3dd68ba219429bd904b49af0'),
-             'view': ('dsmack-agent-view-20261218', 'a2053d402adc8a0d82746dc11a91242f63f78da0a9e22c4929fa49aa46017751',
-                      '50d673795443bb52f74536ecd80d14b3e0c9ab8a179683ada8a18e53451c0682')}
+             'record': ('dsmack-agent-record-20261218', 'da002885d458ed1616ea7d3ac18b191fc6c7839531e35601ccd058fed1a41428',
+                        '3d433c8b67ef58b11972f340d406bd4a51567825adb031aa9e63e58e5a833944'),
+             'view': ('dsmack-agent-view-20261218', '5a020919d72364cb9cfe55ec84a5eb935cad9961bd5eb8fb3f0a336a4a3ff26c',
+                      '31cdad7397860b475ad33a8eec818afffae81f2fb818766ff14e068fe211d55c')}
 CDHASH = '0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f'
 OS_IMAGE = '8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030'
 # The one-year inference-only token from `claude setup-token`, mode 0600.

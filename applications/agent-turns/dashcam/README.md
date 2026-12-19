@@ -52,4 +52,9 @@ python3 dashcam.py verify chain.jsonl dashcam-head
 python3 dashcam.py cast chain.jsonl > session.cast && asciinema play session.cast
 ```
 
+`dashcam.py models chain.jsonl` lists each Responses API call the sentinel carried. Each line has the
+`model` from the request body, the `openai-model` response header, any `openai-model` inside stream
+events' `response.headers`, and `response.model` from the terminal event. A field is null or empty
+when the provider did not send it.
+
 `latency.py N -- command` times keystroke echo through any terminal command.

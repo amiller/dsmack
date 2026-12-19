@@ -87,6 +87,29 @@ def cast(log):
             yield [t, 'm', ' '.join([e['kind']] + [str(e['meta'][k]) for k in ('method', 'path', 'status') if k in e['meta']])]
 
 
+def header(headers, *names):
+    return next((v for k, v in headers.items() if k.lower() in names), None)
+
+
+def model_calls(log):
+    """Each Responses call through the sentinel: the model requested and each model the provider reported."""
+    requests = {}
+    for e in log:
+        if e['src'] != 'sentinel' or not e['meta'].get('path', '').endswith('/responses'):
+            continue
+        if e['kind'] == 'request':
+            requests.setdefault(e['meta']['path'], []).append(json.loads(base64.b64decode(e['data']))['model'])
+            continue
+        events = [json.loads(line[6:]) for line in base64.b64decode(e['data']).decode().splitlines()
+                  if line.startswith('data: ')]
+        terminal = [v['response'] for v in events if v['type'] in ('response.completed', 'response.incomplete', 'response.failed')]
+        yield {'requested_model': requests[e['meta']['path']].pop(0), 'status': e['meta']['status'],
+               'openai_model': header(e['meta']['headers'], 'openai-model', 'x-openai-model'),
+               'event_openai_model': sorted({m for v in events for m in [header(v.get('response', {}).get('headers', {}),
+                                             'openai-model', 'x-openai-model')] if m}),
+               'response_model': terminal[0].get('model') if terminal else None}
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='command', required=True)
@@ -99,6 +122,8 @@ def main():
     c.add_argument('--output', required=True)
     r = sub.add_parser('cast')
     r.add_argument('chain')
+    m = sub.add_parser('models')
+    m.add_argument('chain')
     p = sub.add_parser('play')
     p.add_argument('chain')
     p.add_argument('--speed', type=float, default=1.0)
@@ -114,6 +139,9 @@ def main():
     elif args.command == 'cast':
         for event in cast(entries(args.chain)):
             print(json.dumps(event))
+    elif args.command == 'models':
+        for call in model_calls(entries(args.chain)):
+            print(json.dumps(call, sort_keys=True))
     else:
         clock = None
         for e in entries(args.chain):

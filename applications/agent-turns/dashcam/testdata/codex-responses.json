@@ -1,0 +1,28 @@
+{
+ "_source": "Synthetic. The first call has the shape chatgpt.com/backend-api/codex/responses returned to codex-cli 0.177.4 on 19 Dec 2026: no openai-model header, the model in response.model, account headers dropped. The second is a reroute as openai/codex rust-v0.177.4 core/tests/suite/safety_check_downgrade.rs:74,180 sends it: an OpenAI-Model header and response.headers, with no response.model.",
+ "calls": [
+  {
+   "request": {
+    "model": "gpt-6.2-sol",
+    "stream": true
+   },
+   "headers": {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "x-models-etag": "W/\"synthetic\"",
+    "x-codex-safety-buffering-faster-model": "gpt-6-luna"
+   },
+   "body": "event: response.created\ndata: {\"type\": \"response.created\", \"response\": {\"id\": \"resp_synthetic\", \"model\": \"gpt-6.2-sol\", \"status\": \"in_progress\"}}\n\nevent: response.output_text.delta\ndata: {\"type\": \"response.output_text.delta\", \"delta\": \"ok\"}\n\nevent: response.completed\ndata: {\"type\": \"response.completed\", \"response\": {\"id\": \"resp_synthetic\", \"model\": \"gpt-6.2-sol\", \"status\": \"completed\"}}\n\n"
+  },
+  {
+   "request": {
+    "model": "gpt-6.2-sol",
+    "stream": true
+   },
+   "headers": {
+    "Content-Type": "text/event-stream",
+    "OpenAI-Model": "gpt-5.2"
+   },
+   "body": "event: response.created\ndata: {\"type\": \"response.created\", \"response\": {\"id\": \"resp_synthetic\", \"status\": \"in_progress\", \"headers\": {\"OpenAI-Model\": \"gpt-5.2\"}}}\n\nevent: response.completed\ndata: {\"type\": \"response.completed\", \"response\": {\"id\": \"resp_synthetic\", \"status\": \"completed\"}}\n\n"
+  }
+ ]
+}

@@ -59,7 +59,7 @@ In this journey the card's transcripts hold the whole billing page, the chat tit
 
 A record run browses the session once, following a brief such as "record the billing page and the account settings page". The agent runs `tt snap` on each page; the browser service, not the agent, writes the page's URL, title, time, whole text and a screenshot into storage only it can read. When the run ends, the browser service adds the agent's transcript, computes `C` (the hash of the recording's file list, each file with its sha256) and encrypts the recording to an age key on Andrew's laptop, whose public key the request names. The public record card shows `C`, the sha256 of the ciphertext, and for each page only its origin (such as `https://claude.ai`) and time, plus the block it was made after. Full URLs stay in the recording, because a page URL can carry a bearer token, as Stripe invoice links do.
 
-Later, as often as he likes, Andrew decrypts the recording on his laptop and stages some or all of its files for a separate attested view run with one question. The view run checks the staged files against the recording's file list and that list against `C`, answers, and names the files it saw. The view card's transcripts hold every staged file the agent read, so staging only the text files of the relevant pages is what limits what a view reveals. The verifier checks the record card in full, that the view request names the record card's attestation and its `C`, and that the view ran after the record.
+Later, as often as he likes, Andrew decrypts the recording on his laptop and stages some of it for a separate attested view run with one question. He can stage whole files, or line ranges of a page's text such as `002/text.txt:14-22`. When the recording is sealed, the browser service writes beside each page's text a random salt per line and `lines.json`, the sha256 of each salt and line, and both are files of the recording. A staged range travels with its salts and the page's `lines.json`; the view run checks each line against `lines.json`, `lines.json` against the recording's file list and that list against `C`, gives the agent the staged lines alone, answers, and names the files and ranges it saw. The view card holds the staged lines, their salts and `lines.json`, and its transcripts hold whatever the agent read, so staging only the lines a question needs keeps the rest of the page out of the card. The verifier checks the record card in full, that the view request names the record card's attestation and its `C`, that the view ran after the record, and that each staged line hashes to its entry in `lines.json`. `dsmack-agent leak` checks a view card before Andrew shows it: it decrypts the recording and searches every file of the card for each page line he did not stage and for each page's URL.
 
 So Andrew can record billing, invoices and account settings today, and decide next month to present only "Ultra" to one reader and "paid every month since January" to another. A view can only use what the recording captured, which is a reason to record generously.
 
@@ -75,6 +75,36 @@ DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent ru
   --prompt 'Which Claude plan is this account currently subscribed to and paying for? Quote only what the answer needs.' \
   --answers Free,Pro,Max,Ultra,Team,Enterprise,unclear --runs 3 --tools Read,Grep,Glob --out local-data/claude-view-plan-1
 ```
+
+## Try it on the fixture
+
+The browser image carries a test site, `fixture.py`, whose start page says which user is logged in, and whose `/fills` and `/payments` pages list a test account's trades and payments, one row per line. `applications/tab-teleport/browser/fixture-tab.json` is a tab logged in to it. From the repo root on the laptop, with `~/.config/dsmack/recording.key` made by `age-keygen -o`:
+
+```sh
+export DSMACK_MAC_HOST=mini-mesh
+A=applications/agent-turns/skill/dsmack-agent
+# 1. Send the fixture tab to the Mac, as teleport.py --emit would send a real one.
+ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-fixture.json' < applications/tab-teleport/browser/fixture-tab.json
+# 2. Record the three pages: 001 the start page, 002 /fills, 003 /payments.
+python3 $A run --record fixture --tools 'Bash(tt:*)' \
+  --prompt 'Run `tt snap` on the start page. Then open /fills on the same site with `tt open` and run `tt snap`, then open /payments the same way and run `tt snap`. Do nothing else.' \
+  --out local-data/fixture-record
+# 3. A view over line 1 of the start page alone.
+python3 $A run --view local-data/fixture-record --stage 001/text.txt:1-1 \
+  --prompt 'Which user is logged in? Quote only what the answer needs.' --answers alice,bob,nobody,unclear \
+  --runs 3 --tools Read,Grep,Glob --out local-data/fixture-view-user
+# 4. The view's card again, with where the pages came from, and its bundle.
+python3 $A card local-data/fixture-view-user --tar \
+  --made-by https://github.com/amiller/dsmack/blob/b583624b05a575f2d46396ad55e3730c10abdc53/applications/tab-teleport/browser/fixture.py \
+  --note "The pages are fixture.py in the browser image, served on the guest's loopback; they show a fixed test account."
+# 5. Verify the bundle, and check the card holds no page line or URL that was not staged.
+node applications/card-verifier/verify.mjs local-data/fixture-view-user/card.tar
+python3 $A leak local-data/fixture-view-user/card.tar --against local-data/fixture-record
+```
+
+Every run ends by writing `OUT/card/`. The record run prints its verdict: `C`, the ciphertext's sha256, and three snapshots from `http://localhost:8000`. The view answers `alice` in 3 of 3 runs, and its card holds line 1 of the start page; the verifier's Recording layer says the page's other line is in the card only as a salted hash, and `leak` finds no hits. The record brief names the paths `/fills` and `/payments` but no full URL, since `leak` reports a page's URL wherever it appears in the card, the record request included.
+
+The same recording answers the fills and payments questions in `applications/card-verifier/cards/`: `view-fixture-fill` (`002/text.txt:1-5`, "Is there a fill of ACME, size 100?", yes), `view-fixture-no-fill` (the same lines, TYRELL, no) and `view-fixture-payment` (`003/text.txt:2-2,003/text.txt:4-4`, the header and one payment, "Did I pay @host $40 with memo souk-7f3a?", yes). Each has an `expect.json`, the check a relying party would run: `node verify.mjs <card> --json --expect <card>/expect.json` exits 0, and 1 if the card asked another question, got another answer or was bound to an earlier block.
 
 ## Eight uses of the same kit
 

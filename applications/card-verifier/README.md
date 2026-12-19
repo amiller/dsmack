@@ -5,11 +5,25 @@ Mac, was given a prompt and some input files and answered X. This directory chec
 against Base Sepolia and prints, for each layer, what it checks, the values it read, and the result, followed by
 what the verification trusts and what it does not establish. It has no imports outside this directory.
 
-    node verify.mjs cards/bounty-payee                  # report on stdout; exit 1 if any check fails
+    node verify.mjs cards/bounty-payee                  # report on stdout
     node verify.mjs cards/bounty-payee --rpc URL        # adds a Base Sepolia RPC; all RPCs must agree
+    node verify.mjs cards/bounty-payee --json --expect expect.json   # for a program; see below
     node test.mjs bounty-payee                          # the card passes; tampered copies fail at the right layer
     python3 -m http.server 8000                         # the same report as a page:
-    open http://127.0.0.1:8000/#bounty-payee            # ?rpc=URL adds an RPC
+    open http://127.0.0.1:8000/site/?card=bounty-payee  # &rpc=URL adds an RPC
+    ./deploy.sh                                         # serves the committed HEAD at https://dsmack-verify.socrates1024.workers.dev
+
+Each layer passes, fails, states a fact, or is unchecked: a read it needs could not be made (a network error,
+a timeout, GitHub's rate limit of 60 anonymous API calls an hour, or an RPC error, such as from an RPC that has
+pruned the evidence block's state). The exit code is 0 when every check passes, 1 when any fails, and 2 when none
+fails but some layer is unchecked. RPCs that answer differently fail the layer.
+
+`--json` prints the result for a program: `result` (pass, fail or unchecked), the layers, `claim`, `trusted`,
+`not_checked`, and the card's `verdict` and `request`. `--expect` takes a JSON object with any of `prompt`,
+`answers`, `answer`, `manifest`, `bound_block_min` and `record_C`, and adds an Expectations layer that fails if
+any differs from the card (or the request's bound block is below `bound_block_min`, or a field is unknown).
+In a browser or node, `verifyCard(load, { rpcs, expect })` from `verify.mjs` returns the same, with `load(name)`
+returning a card file's bytes.
 
 The page also builds a tar (card, evidence, report, inputs, verifier source) with a `DISCUSS.md` that starts your
 own agent from the trusted and unchecked lists.
@@ -104,19 +118,6 @@ docker pull socrates1024/dsmack-tab-teleport-browser@sha256:29cd6cb56f844e32fd75
 The find.py in each agent image is byte-identical to `applications/agent-turns/find.py` at the commit that
 pinned its workload, which is the source this verifier reads the prompt suffix and report format from.
 `docs/agent-image-provenance.md` lists the matching commits, the Claude Code binary and how each image was built.
-
-## Known gaps
-
-- The agent images are built FROM sha256:dedc0825…, the qualified Claude Code 2.1.187 image, whose own build
-  is not public. Its layers are inside the pulled images and its config history lists the steps, so the Claude
-  Code binary and the wrappers it adds can be inspected, but that parent cannot be rebuilt from this repository.
-- CDRegistry's owner is one account; it alone calls `setBuild`. Reading at the evidence block keeps a card
-  verifiable after a later `setBuild`, but the card maker chooses that block.
-- Reads at the evidence block need an RPC that still serves that block's state; pruned nodes refuse old blocks.
-- The receipt-evidence digest inside the launch client data is shown, not opened.
-- The two bundled cards predate `bound_block`, so nothing attested says when they ran.
-- The private-input disk that carries the inputs and the Claude credential is not measured; find.py's in-guest
-  digest check is what binds the inputs.
 
 `tamper/forged-key/` is bounty-payee with the answers flipped to "yes", `report_data` rebound and both assertions
 re-signed by a fresh key (`forged-key.json`). `test.mjs` checks that an added RPC returning that key from `keys()`

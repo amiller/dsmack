@@ -48,7 +48,9 @@ CHAIN = {'id': 84532, 'attest': '0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e', 'c
 # 'record' for a record turn (--record --browser, same endpoint) and 'view' for a 3-run view (--question-runs 3), both
 # on agent image sha256:5753555b…, whose find.py checks staged line ranges; the record's browser image is
 # sha256:74bbde3c…, whose bridge seals each page's lines.json and salts.json. The record and view workloads before line
-# ranges (agent image sha256:ada98efe…, browser sha256:e68aaf48…) stay for the cards made on them.
+# ranges (agent image sha256:ada98efe…, browser sha256:e68aaf48…) stay for the cards made on them. The view is on agent
+# image sha256:9b4378dc…, whose find.py also admits a citation of text.txt at a line inside a staged range; the first
+# line-range view workload (agent image sha256:5753555b…) stays as 'view-lines-1218'.
 # 'codex' (mac.py workload --agent codex) is on sha256:3806b3ea…, the image with codex-cli.
 WORKLOADS = {None: ('dsmack-agent-edit-20261219', 'bad6379a1c9769bf23033d1db4bbbb02c8312f1a9b471e99789909578e7fb568',
                     'c29286a387d3a568f5c4d0475a323bf50ba91392b33d2c7c0257faca0a285841'),
@@ -58,8 +60,10 @@ WORKLOADS = {None: ('dsmack-agent-edit-20261219', 'bad6379a1c9769bf23033d1db4bbb
                          '5c3ee236e459067199246d4344c7ae3346376d8713f3cb7c7acebde73e57701a'),
              'record': ('dsmack-agent-record-lines-20261218', '5fa402db049230e035871a5e1ae4d6c10fd5896778bfcbf211dc30bef195fb6f',
                         'eac96346a4f78d20b5084a2e8ad574bd8a57c6bb98fb7eff3e8621058829fe3d'),
-             'view': ('dsmack-agent-view-lines-20261218', 'ab8e877f0124ea1edb3048c358820fb39106b4c4eb6bfed6e0955b3c5efc3f4d',
-                      '9ed5a75a85c529d2318884efe928dcfee11e4c878c9c40b77fe88643d876fc27'),
+             'view': ('dsmack-agent-view-lines-20261219', '24f776cd6882f4310f4f335bbc0ca0c288378a4a6945c9c0d0cbaf420ed74db8',
+                      '38f7f7c6b73d06d37fa67023e15bb5cb40dd23eccde652a63a2f8e1b1aa05e4c'),
+             'view-lines-1218': ('dsmack-agent-view-lines-20261218', 'ab8e877f0124ea1edb3048c358820fb39106b4c4eb6bfed6e0955b3c5efc3f4d',
+                                 '9ed5a75a85c529d2318884efe928dcfee11e4c878c9c40b77fe88643d876fc27'),
              'record-whole': ('dsmack-agent-record-20261218', 'da002885d458ed1616ea7d3ac18b191fc6c7839531e35601ccd058fed1a41428',
                         '3d433c8b67ef58b11972f340d406bd4a51567825adb031aa9e63e58e5a833944'),
              'view-whole': ('dsmack-agent-view-20261218', '5a020919d72364cb9cfe55ec84a5eb935cad9961bd5eb8fb3f0a336a4a3ff26c',

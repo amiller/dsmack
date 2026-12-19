@@ -25,6 +25,8 @@ const WORKLOADS = {
   // The record and view workloads with line ranges: the bridge seals lines.json and salts.json, find.py checks staged lines.
   "5fa402db049230e035871a5e1ae4d6c10fd5896778bfcbf211dc30bef195fb6f": { commit: "b583624b05a575f2d46396ad55e3730c10abdc53", line: 97, browser: true, sentence: true },
   ab8e877f0124ea1edb3048c358820fb39106b4c4eb6bfed6e0955b3c5efc3f4d: { commit: "b583624b05a575f2d46396ad55e3730c10abdc53", line: 81, browser: true, sentence: true, lines: true },
+  // The line-range view whose find.py also admits a citation of text.txt at a line inside a staged range text.txt:A-B.
+  "24f776cd6882f4310f4f335bbc0ca0c288378a4a6945c9c0d0cbaf420ed74db8": { commit: "1d6d60a9121c26231c65821f3fa5730f55f4d07e", line: 87, browser: true, sentence: true, lines: true },
   // A Codex question (request.agent.cli "codex"), whose sentinel keeps only each call's model fields in the dashcam chain.
   "5ae51949a859eab18c26897544ce7b1ff181e88a9ff3b074d769f2a2ea12c524": { commit: "08df4454cc2a4d67924393e78f13acd7eb42abf8", line: 87, browser: true, sentence: true },
   // An edit turn (edit_prompt() at line 113); this verifier does not read edit cards yet.

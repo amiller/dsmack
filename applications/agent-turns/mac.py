@@ -3,9 +3,9 @@
 it with the turn's compose manifest into the measured workload disk the Mac boots for every turn.
 
 The manifest has two services on one image. `agent` runs find.py with no network beyond the guest's service bridge;
-`sentinel` (sentinel_env.py) holds the Claude credential and alone reaches api.anthropic.com. Per-turn values (the
-request, the snapshot, the credential and a fresh sentinel token) travel on the private input disk the Mac writes, so
-nothing per turn is built or admitted here.
+`sentinel` (sentinel_env.py) holds the credential and alone reaches the provider: api.anthropic.com for a Claude Code
+agent, chatgpt.com for a Codex agent. Per-turn values (the request, the snapshot, the credential and a fresh sentinel
+token) travel on the private input disk the Mac writes, so nothing per turn is built or admitted here.
 """
 import argparse
 import hashlib
@@ -19,9 +19,7 @@ import tarfile
 
 TURNS = Path(__file__).resolve().parent
 ROOT = TURNS.parents[1]
-SELECTOR = 'agent-turns-edit-v1'
 REPO = 'agent-turns'
-ARTIFACTS = ['patch', 'run-1-transcript', 'verdict', 'attestation']
 # The request and the gzipped snapshot travel as env values: file slots crash the 8783a3be runner (KeyError 'slot'
 # in lifecycle.parser_validate). Linux caps one env string at 128 KiB, so the snapshot is split over TREE_0..TREE_7;
 # the guest caps all env values at 1 MiB in total.
@@ -37,9 +35,18 @@ RUNNER = {'compose_tool': {'name': 'docker-compose', 'version': '2.26.1-4'}, 'co
                                               'sha256': '6a8bd8a019e7b10a8d30a9fa85656f795d5957ab7269e5579f438a065b753332'}]},
           'runtime_name': 'runc', 'runtime_version': '1.1.15+ds1'}
 # api.anthropic.com (Anthropic's published 160.79.104.0/23) and gvproxy's resolver.
-SENTINEL_EGRESS = [{'destination': '160.79.104.0/23', 'protocol': 'tcp', 'port': 443},
-                   {'destination': '192.168.127.1/32', 'protocol': 'udp', 'port': 53},
-                   {'destination': '192.168.127.1/32', 'protocol': 'tcp', 'port': 53}]
+RESOLVER = [{'destination': '192.168.127.1/32', 'protocol': 'udp', 'port': 53},
+            {'destination': '192.168.127.1/32', 'protocol': 'tcp', 'port': 53}]
+CODEX_RUNS = 3
+# claude: an edit turn. codex: a question turn of CODEX_RUNS runs, whose sentinel records the dashcam chain. chatgpt.com
+# and auth.openai.com resolve into Cloudflare's published 104.16.0.0/13 and 172.64.0.0/13 (cloudflare.com/ips-v4).
+AGENTS = {
+    'claude': {'selector': 'agent-turns-edit-v1', 'args': [], 'artifacts': ['patch', 'run-1-transcript', 'verdict', 'attestation'],
+               'egress': [{'destination': '160.79.104.0/23', 'protocol': 'tcp', 'port': 443}]},
+    'codex': {'selector': 'agent-turns-codex-v1', 'args': ['--cli', '/usr/local/bin/codex'],
+              'artifacts': ['verdict', 'attestation', 'dashcam-head', 'dashcam-chain',
+                            *[f'run-{n}-{k}' for n in range(1, CODEX_RUNS + 1) for k in ('transcript', 'verdict', 'stderr')]],
+              'egress': [{'destination': c, 'protocol': 'tcp', 'port': 443} for c in ('104.16.0.0/13', '172.64.0.0/13')]}}
 
 
 def canonical(value):
@@ -83,18 +90,23 @@ def base_vm(base):
                 rootfs_sha256=file_sha(base/'rootfs.squashfs.verity'), verity_root_hash=root)
 
 
-def manifest(digest, base):
+def manifest(digest, base, agent):
     image = f'127.0.0.1:5005/{REPO}@{digest}'
     python = ['/usr/bin/python3.11', '-B']
+    kind = AGENTS[agent]
     services = {
         'agent': {'image': image, 'read_only': True, 'entrypoint': python + ['/opt/agent-turns/find.py'],
                   'command': ['--spec', '/workspace/state/turn', '--inputs', '/workspace/state/tree.tar',
-                              '--output', '/workspace/artifacts', '--attest', '--from-env'],
+                              '--output', '/workspace/artifacts', '--attest', '--from-env', *kind['args']],
                   'environment': {'TMPDIR': '/workspace/state'},
                   'volumes': ['state:/workspace/state:rw', 'artifacts:/workspace/artifacts:rw', '/var/run/dstack.sock:/var/run/dstack.sock:ro']},
-        'sentinel': {'image': image, 'read_only': True, 'entrypoint': python + ['/opt/agent-turns/sentinel_env.py']}}
+        'sentinel': {'image': image, 'read_only': True, 'entrypoint': python + ['/opt/agent-turns/sentinel_env.py', agent]}}
+    if agent == 'codex':
+        # The sentinel writes the dashcam chain in its own container filesystem; the contract allows no volume the
+        # agent could not also write.
+        del services['sentinel']['read_only']
     return canonical({
-        'manifest_version': 4, 'name': SELECTOR, 'runner': RUNNER, 'base_vm': base_vm(base),
+        'manifest_version': 4, 'name': kind['selector'], 'runner': RUNNER, 'base_vm': base_vm(base),
         'harness': {'name': 'python-application', 'path': '/usr/bin/python3.11', 'sha256': PYTHON, 'version': 'agent-turns-2'},
         'image_platform': {'architecture': 'arm64', 'os': 'linux'},
         'docker_compose_file': canonical({'services': services}).decode(),
@@ -103,23 +115,24 @@ def manifest(digest, base):
         'allowed_files': [],
         'runtime_inputs': {'env': {'mode': 'inject'}, 'stdin': {'max_bytes': 0, 'mode': 'none'},
                            'user_config': {'max_bytes': 0, 'mode': 'none'}},
-        'network': {'mode': 'nat', 'listen_ports': [], 'egress': [], 'service_egress': {'sentinel': SENTINEL_EGRESS}},
+        'network': {'mode': 'nat', 'listen_ports': [], 'egress': [], 'service_egress': {'sentinel': kind['egress'] + RESOLVER}},
         'limits': {'output_max_bytes': 16 << 20, 'timeout_s': 550, 'workspace_max_bytes': 256 << 20},
         'outputs': {'completion_service': 'agent', 'capture': ['stdout', 'stderr'],
-                    'artifacts': [{'name': n, 'path': '/workspace/artifacts/' + n} for n in ARTIFACTS]}})
+                    'artifacts': [{'name': n, 'path': '/workspace/artifacts/' + n} for n in kind['artifacts']]}})
 
 
 def workload(args):
     """The compose manifest for the image on --base, packed with the image into OUT/workload.img."""
     digest = json.loads((args.image/'oci-layout/index.json').read_bytes())['manifests'][0]['digest']
-    raw = manifest(digest, args.base)
+    raw = manifest(digest, args.base, args.agent)
     args.out.mkdir()
     (args.out/'compose-manifest.json').write_bytes(raw)
     sys.path.insert(0, str(ROOT/'dstack-compat'))
     import canary_workload
-    canary_workload.pack(ROOT, args.base, args.image, args.out/'disk', SELECTOR, raw)
+    canary_workload.pack(ROOT, args.base, args.image, args.out/'disk', AGENTS[args.agent]['selector'], raw)
     shutil.move(args.out/'disk/workload.img', args.out/'workload.img')
     shutil.rmtree(args.out/'disk')
+    print(file_sha(args.out/'compose-manifest.json'), file_sha(args.out/'workload.img'))
 
 
 def main():
@@ -134,6 +147,7 @@ def main():
     p.add_argument('--image', type=Path, required=True, help='the `image` output')
     p.add_argument('--base', type=Path, required=True,
                    help='guest image bundle: Image, initramfs.cpio.gz, rootfs.squashfs.verity, metadata.json, sha256sum.txt')
+    p.add_argument('--agent', choices=AGENTS, required=True)
     p.add_argument('--out', type=Path, required=True)
     p.set_defaults(func=workload)
     args = parser.parse_args()

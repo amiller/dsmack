@@ -40,6 +40,24 @@ File slot `turn`, delivered to the workload and committed by the receipt:
 }
 ```
 
+A Codex agent is pinned the same way, with `cli` naming it, the `codex exec`
+sandbox, and `settings` as `-c` overrides:
+
+```json
+{"cli": "codex", "cli_version": "0.177.4",
+ "cli_sha256": "8258eb0e4ebc1e36afd199f9f043b3b7c81fd3bbd164f497838d5a3c0566c8a5",
+ "model": "gpt-6.2-sol", "sandbox": "danger-full-access", "wall_seconds": 170,
+ "settings": {"web_search": "disabled"}, "count_reroutes": false}
+```
+
+Codex's model calls reach chatgpt.com only through the sentinel, which records
+each request and response in the dashcam chain. Every call must have requested
+the pinned model, and the provider must have reported only that model: in
+`response.model` of the terminal event and in any `openai-model` header. A
+missing `response.model` counts as a mismatch. A mismatch, or a `model
+rerouted:` item in Codex's output, fails the run unless `count_reroutes` is
+true; then the run's verdict counts them.
+
 `answers`, `runs` and `aggregate` are there when the turn asks a question. A
 request without them is an edit turn: one run, tools from `Read, Grep, Glob,
 Edit, Write`, on a git checkout of a copy of the inputs, and the staged diff is
@@ -61,9 +79,10 @@ Declared artifacts, flat names (the receipt allows 16 single-segment names):
 | `verdict` | `{answer, aggregate, run_answers, observed_models}`; `answer` is null when the rule is not met |
 | `verdict` (edit turn) | `{answer: null, summary, num_turns, observed_models}` |
 | `run-N-transcript` | raw stream-json of run N |
-| `run-N-verdict` | `{answer, rationale, citations, num_turns, observed_models}` |
+| `run-N-verdict` | `{answer, rationale, citations, num_turns, observed_models}`; Codex adds `model_calls` (`dashcam.py models` records of the run's calls), `reroutes` and `mismatches` |
 | `run-N-stderr` | CLI stderr |
-| `dashcam-head` | final hash of an interactive session's recording ([dashcam](dashcam/README.md)) |
+| `dashcam-head` | final hash of the recording ([dashcam](dashcam/README.md)): an interactive session's, or a Codex turn's sentinel chain |
+| `dashcam-chain` | a Codex turn's closed sentinel chain; `turn.py` checks it against `dashcam-head` and lists its model calls |
 
 ## Where each field comes from in the compose receipt v4
 
@@ -123,6 +142,19 @@ The compose (`manifest()` in `mac.py`) has two services on one image:
   (`claude setup-token`, one year, inference only), which the sentinel sends as a
   Bearer token and never refreshes.
 
+The Codex workload (`mac.py workload --agent codex`, selector
+`agent-turns-codex-v1`) asks a question three times. Its `agent` runs `codex
+exec --json` with a custom provider whose `base_url` is the sentinel endpoint
+plus `/backend-api/codex`, `supports_websockets=false` and a placeholder
+`env_key`. Its `sentinel` runs `sentinel.py` in `chatgpt-subscription` mode
+under `dashcam/sentinel_rec.py`. It forwards only paths under
+`/backend-api/codex/` to chatgpt.com, sets the access token and account id
+from a Codex `auth.json`, and refreshes the access token at auth.openai.com the
+way codex-cli 0.177.4 does. Both hosts sit in Cloudflare's 104.16.0.0/13 and
+172.64.0.0/13, its only egress besides the resolver. The chain stays in the
+sentinel container; `find.py` reads it from `GET /<token>/dashcam`, closes a
+copy as `dashcam-chain`, and `report_data` binds its head.
+
 This is #103's route: the credential proxy is part of the application's measured
 compose, so the base image carries no provider code and needs no change for it.
 
@@ -145,8 +177,37 @@ checks the snapshot against the request's `inputs_sha256`.
 
 Pins in `skill/dsmack-agent`: runner `CDHASH` `0c3d3c90…` (the Layover hosts'
 DsmackRunner, enrolled on the mini), base `OS_IMAGE` `8783a3be…` (the Layover
-guests' base), `MANIFEST` and `WORKLOAD` from `mac.py workload` of image
-`sha256:d4fcf41e…`.
+guests' base), and per agent in `AGENTS` the `manifest` and `workload_sha256`
+from `mac.py workload` (Claude: image `sha256:d4fcf41e…`).
+
+### Run a Codex card
+
+Once, on the Mac, log in to ChatGPT for turns only, in a Codex home of its own.
+The sentinel may refresh this login's tokens inside a guest, and the refreshed
+tokens stay there, so keep it apart from the Codex login you use day to day:
+
+```sh
+mkdir -m700 -p ~/.dsmack/codex
+CODEX_HOME=~/.dsmack/codex npx -y @openai/codex@0.177.4 login --device-auth
+chmod 600 ~/.dsmack/codex/auth.json
+```
+
+Build the image and the Codex workload (below), set `manifest` and
+`workload_sha256` of `AGENTS['codex']` in `skill/dsmack-agent` to the two
+digests `mac.py workload --agent codex` prints, and install the
+workload's `workload.img` and `compose-manifest.json` on the Mac in
+`~/dsmack-agent-turns-20261121/workload-codex/`. Then, from the laptop:
+
+```sh
+export DSMACK_MAC_HOST=<the Mac>
+skill/dsmack-agent doctor --agent codex
+skill/dsmack-agent run --agent codex --repo <checkout> --out <new dir> \
+  --prompt 'Can Bounty.sol pay anyone but the attested payee?' --answers yes,no,unclear
+```
+
+`run` prints the verdict; `<new dir>/turn.json` has the checked turn with
+`models`, each call's requested and served model. For a refusal card pass
+`--count-reroutes`, and the verdict's `reroutes` and `mismatches` count them.
 
 ### Build (once per image, on the operator host)
 
@@ -158,7 +219,8 @@ buildx builder.
 ```sh
 M="python3 -B source/applications/agent-turns/mac.py"
 $M image --builder agent-turns --qualified qualified-claude-2.1.187 --out image-1   # prints the image digest
-$M workload --image image-1 --base base-8783a3be --out workload-1                   # prints manifest and workload sha256
+$M workload --agent claude --image image-1 --base base-8783a3be --out workload-1    # prints manifest and workload sha256
+$M workload --agent codex --image image-1 --base base-8783a3be --out workload-codex-1  # the same for the Codex workload
 ```
 
 Put the printed digests in `skill/dsmack-agent`, then install on the Mac in
@@ -168,9 +230,10 @@ Put the printed digests in `skill/dsmack-agent`, then install on the Mac in
   `runner/enrollment/`: its key's `attestation.cbor`, `clientData.bin`, `keyId.txt`;
   `runner/runtime/`: `base/{scratch,result}-template.ext4` and `helper/gvproxy-darwin`;
   `runner/base/`: the base bundle (`cp -c` clones).
-- `workload/`: `workload.img` and `compose-manifest.json` from `workload-1`.
+- `workload/`: `workload.img` and `compose-manifest.json` from `workload-1`;
+  `workload-codex/`: the same from `workload-codex-1`.
 
-`skill/dsmack-agent doctor` checks all of this, the token file, the disk and
+`skill/dsmack-agent doctor [--agent codex]` checks all of this, the credential file, the disk and
 whether another turn is running, without launching. The Mac's compute pools pause
 while a runner VM they cannot see runs, so the turn links its run dir into `~/ds`
 and `~/dl` for its lifetime, as Layover's `run-mini.sh` does.

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""dsmack-agent run: hand a coding task on a git checkout to the pinned agent and get back a patch.
+"""dsmack-agent run: hand a coding task on a git checkout to the pinned agent and get back a patch, or (with --agent
+codex and --answers) ask Codex a question about it three times and get back the verdict.
 
 The working tree is snapshotted and sent with a dsmack-agent-turn/1 request to the attested Mac. The Mac writes a
-private input disk with the request, the snapshot and its Claude setup token, and boots the agent-turns workload
-(mac.py) once on the pinned runner and base image. In the guest the agent's model calls go through the compose's
+private input disk with the request, the snapshot and its Claude setup token or Codex auth.json, and boots the
+agent-turns workload for that agent (mac.py) once on the pinned runner and base image. In the guest the agent's model calls go through the compose's
 sentinel service, which alone holds the token. The workload signs its results with the guest Attest, and
 turn.from_guest_attest checks that here. No operator host or coordinator takes part in a turn.
 """
@@ -25,19 +26,28 @@ import find
 import turn
 
 CLI_VERSION, CLI_SHA256 = '2.1.187', 'b49be8a5e565bf2d45b50d2de62017b25462131acc9425d2fdb98b8f29c9dce2'
+CODEX_VERSION, CODEX_SHA256 = '0.177.4', '8258eb0e4ebc1e36afd199f9f043b3b7c81fd3bbd164f497838d5a3c0566c8a5'
 # The snapshot tar travels base64-encoded in a private env value; the guest caps all env values at 1 MiB in total.
 MAX_INPUTS = 640 << 10
 MAC = os.environ.get('DSMACK_MAC_HOST')
-SELECTOR = 'agent-turns-edit-v1'
 # On the Mac, ~/MAC_DIR holds runner/ (DsmackRunner.app, enrollment/, runtime/ with the disk templates and gvproxy,
-# base/) and workload/ (workload.img and compose-manifest.json from mac.py workload, image sha256:d4fcf41e…); turns run in t/<id>.
+# base/) and one dir per agent with workload.img and compose-manifest.json from `mac.py workload --agent`; turns run
+# in t/<id>.
 MAC_DIR = 'dsmack-agent-turns-20261121'
 CDHASH = '0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f'
 OS_IMAGE = '8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030'
-MANIFEST = 'cd747238c3cfadbf9da00cce304c219f40d87fcacb80c6d49a2ca8e34104dcd4'
-WORKLOAD = '414aad9924caf6191623abd57fa23a423f8f36a66320064a01bc4158e4f5642b'
-# The one-year inference-only token from `claude setup-token`, mode 0600.
-CREDENTIAL = '.dsmack/private-inputs/claude-oauth-token'
+# credential: the one-year inference-only token from `claude setup-token`, or the auth.json of a Codex login kept for
+# turns only (`CODEX_HOME=~/.dsmack/codex codex login --device-auth`), each mode 0600.
+AGENTS = {
+    'claude': {'selector': 'agent-turns-edit-v1', 'workload': 'workload', 'credential': '.dsmack/private-inputs/claude-oauth-token',
+               # image sha256:d4fcf41e…
+               'manifest': 'cd747238c3cfadbf9da00cce304c219f40d87fcacb80c6d49a2ca8e34104dcd4',
+               'workload_sha256': '414aad9924caf6191623abd57fa23a423f8f36a66320064a01bc4158e4f5642b'},
+    # Set manifest and workload_sha256 from `mac.py workload --agent codex` (README.md, Build).
+    'codex': {'selector': 'agent-turns-codex-v1', 'workload': 'workload-codex', 'credential': '.dsmack/codex/auth.json',
+              'manifest': None, 'workload_sha256': None}}
+CODEX_RUNS = 3
+DEFAULTS = {'claude': ('claude-opus-4-8', 480), 'codex': ('gpt-6.2-sol', 170)}
 # The Mac's compute pools pause while a runner VM runs whose session.json they cannot see under a run-* dir of
 # their --coexist-pool dirs; Layover's run-mini.sh links its guests into the same two state dirs.
 POOLS = ('ds', 'dl')
@@ -47,22 +57,26 @@ HELPERS = {'export_subscription.py': TURNS.parent/'pilot-client/workload/export_
            'private_inputs.py': TURNS/'private_inputs.py'}
 
 # On the Mac: write the private disk, then one hvf-v3 launch of the workload with it.
+# Arguments: MAC_DIR, run id, credential, pools, workload dir, selector.
 MAC_RUN = r'''set -euo pipefail
-D=$HOME/$1; T=$D/t/$2; R=$D/runner; N=run-agent-turn-$2
+D=$HOME/$1; T=$D/t/$2; R=$D/runner; N=run-agent-turn-$2; W=$D/$5
 [ "$(df -k "$D" | tail -1 | awk '{print $4}')" -gt 12582912 ] || { echo 'the Mac needs 12 GiB free' >&2; exit 3; }
 # Other runner VMs (the Layover guests, the pools) may run; refuse only another turn.
 ! pgrep -f "$D/t/.*/session.json" >/dev/null || { echo 'another agent turn is running on the Mac' >&2; exit 3; }
 cd "$T"
-python3 -I -B helpers/export_subscription.py --source "$HOME/$3" --emit-credential-stdout | \
-  python3 -I -B helpers/private_inputs.py $D/workload/compose-manifest.json inputs.img request.json tree.tar
-cp -c $D/workload/workload.img workload.img
+if [ "$6" = agent-turns-edit-v1 ]; then
+  python3 -I -B helpers/export_subscription.py --source "$HOME/$3" --emit-credential-stdout
+else
+  cat "$HOME/$3"
+fi | python3 -I -B helpers/private_inputs.py $W/compose-manifest.json inputs.img request.json tree.tar
+cp -c $W/workload.img workload.img
 P=$4
 for p in $P; do ln -s "$T" "$HOME/$p/$N"; done
 trap 'for p in $P; do rm -f "$HOME/$p/$N"; done' EXIT
-python3 -I - "$D" "$T" <<'PY'
+python3 -I - "$D" "$T" "$W" "$6" <<'PY'
 import hashlib,json,secrets,subprocess,sys,time
 from pathlib import Path
-d,t=map(Path,sys.argv[1:3]);r=d/'runner';b=r/'base';rt=r/'runtime'
+d,t,w=map(Path,sys.argv[1:4]);sel=sys.argv[4];r=d/'runner';b=r/'base';rt=r/'runtime'
 canon=lambda v:json.dumps(v,sort_keys=True,separators=(',',':')).encode()
 def fsha(p):
  h=hashlib.sha256()
@@ -74,7 +88,7 @@ meta=json.loads((b/'metadata.json').read_bytes());osh=fsha(b/'sha256sum.txt');ar
 image={'schema':'dsmack-general-launcher/image-manifest/1','arch':'aarch64','description':'agent turns','image_id':osh,'cmdline':meta['cmdline'],
  'guest':{'console':'hvc0','scratch_device':'vdb','workload_device':'vdc','supervisor_markers':'DSMACK_RESULT_CLOSED_V1'},
  'kernel':desc(b/'Image'),'initrd':desc(b/'initramfs.cpio.gz'),'system_disk':dict(desc(b/'rootfs.squashfs.verity'),format='raw',verity_root_hash=args['dstack.rootfs_hash']),
- 'resource_profiles':{'mini-4096':{'mem_mib':4096,'vcpus':1,'basis':'agent turns:4096MiB/1vCPU'}},'provenance':{'profile_id':'agent-turns-edit-v1','os_image_hash':osh}}
+ 'resource_profiles':{'mini-4096':{'mem_mib':4096,'vcpus':1,'basis':'agent turns:4096MiB/1vCPU'}},'provenance':{'profile_id':sel,'os_image_hash':osh}}
 ir=canon(image);(t/'image-manifest.json').write_bytes(ir)
 (t/'policy.json').write_bytes(canon({'schema':'dsmack-general-launcher/admission-policy/1','policy_id':'agent-turns-4096-1-900','notes':'agent turns',
  'admitted_images':[{'image_id':osh,'manifest_sha256':hashlib.sha256(ir).hexdigest(),'admitted_by':'local:agent-turns'}],
@@ -84,8 +98,8 @@ ir=canon(image);(t/'image-manifest.json').write_bytes(ir)
 tpl=lambda n:{n+'_template_path':str(rt/'base'/(n+'-template.ext4')),n+'_template_sha256':args['dstack.%s_template_sha256'%n],n+'_template_bytes':(rt/'base'/(n+'-template.ext4')).stat().st_size}
 (t/'session.json').write_bytes(canon({'schema':'dsmack-general-launcher/session/3','policy_path':str(t/'policy.json'),'image_manifest_path':str(t/'image-manifest.json'),
  'checksum_manifest_path':str(b/'sha256sum.txt'),'metadata_path':str(b/'metadata.json'),'admission_path':str(t/'admission.json'),
- 'compose_manifest_path':str(d/'workload/compose-manifest.json'),'profile':'mini-4096','workload_disk_path':str(t/'workload.img'),
- 'workload_sha256':fsha(t/'workload.img'),'workload_id':'agent-turns-edit-v1','runtime_seconds':900,
+ 'compose_manifest_path':str(w/'compose-manifest.json'),'profile':'mini-4096','workload_disk_path':str(t/'workload.img'),
+ 'workload_sha256':fsha(t/'workload.img'),'workload_id':sel,'runtime_seconds':900,
  'private_input_path':str(t/'inputs.img'),'net_socket_path':str(t/'net.sock'),**tpl('scratch'),**tpl('result')}))
 net=subprocess.Popen([str(rt/'helper/gvproxy-darwin'),'-listen-qemu','unix://%s'%(t/'net.sock'),'-ssh-port','-1','-log-file',str(t/'gvproxy.log')])
 while not (t/'net.sock').exists():
@@ -119,13 +133,15 @@ c('enrollment present',lambda:None if all((r/'enrollment'/n).is_file() for n in 
 cmd=dict(x.split('=',1) for x in json.loads((r/'base/metadata.json').read_bytes())['cmdline'].split() if '=' in x)
 for n in ('scratch','result'):c('runtime %s template'%n,lambda:want(sha(r/'runtime/base'/(n+'-template.ext4')),cmd['dstack.%s_template_sha256'%n]))
 c('runtime gvproxy',lambda:None if os.access(r/'runtime/helper/gvproxy-darwin',os.X_OK) else 'missing')
-c('workload manifest is MANIFEST',lambda:want(sha(d/'workload/compose-manifest.json'),a['manifest']))
-c('workload disk is WORKLOAD',lambda:want(sha(d/'workload/workload.img'),a['workload']))
-def token():
+c('workload manifest is MANIFEST',lambda:want(sha(d/a['workload']/'compose-manifest.json'),a['manifest']))
+c('workload disk is WORKLOAD',lambda:want(sha(d/a['workload']/'workload.img'),a['workload_sha256']))
+def credential():
  s=os.lstat(h/a['credential'])
  if not stat.S_ISREG(s.st_mode) or stat.S_IMODE(s.st_mode)!=0o600:return 'not a 0600 regular file'
- return None if (h/a['credential']).read_bytes().startswith(b'sk-ant-oat01-') else 'not a setup token'
-c('setup token present',token)
+ raw=(h/a['credential']).read_bytes()
+ if a['selector']=='agent-turns-edit-v1':return None if raw.startswith(b'sk-ant-oat01-') else 'not a setup token'
+ return None if set(json.loads(raw)['tokens'])>={'access_token','refresh_token','account_id'} else 'not a Codex ChatGPT login'
+c('credential present',credential)
 c('pool dirs present',lambda:None if all((h/p).is_dir() for p in a['pools']) else 'missing')
 c('12 GiB free',lambda:None if shutil.disk_usage(d).free>12<<30 else '%d GiB'%(shutil.disk_usage(d).free>>30))
 c('no agent turn running',lambda:None if subprocess.run(['pgrep','-f',str(d/'t')+'/.*/session.json'],capture_output=True).returncode==1 else 'running')
@@ -137,8 +153,7 @@ def doctor(args):
     lines = [f'{"ok" if MAC else "FAIL"} env DSMACK_MAC_HOST',
              'ok debugfs' if Path('/sbin/debugfs').exists() else 'FAIL debugfs: /sbin/debugfs missing']
     if MAC:
-        params = {'dir': MAC_DIR, 'cdhash': CDHASH, 'os_image': OS_IMAGE, 'manifest': MANIFEST, 'workload': WORKLOAD,
-                  'credential': CREDENTIAL, 'pools': POOLS}
+        params = {'dir': MAC_DIR, 'cdhash': CDHASH, 'os_image': OS_IMAGE, 'pools': POOLS, **AGENTS[args.agent]}
         p = subprocess.run(['ssh', MAC, 'python3 -I - ' + shlex.quote(json.dumps(params))], input=MAC_CHECKS, capture_output=True, text=True)
         lines += p.stdout.splitlines() or [f'FAIL {MAC} reachable: ssh exit {p.returncode}']
     print('\n'.join(lines))
@@ -162,20 +177,22 @@ def ssh(host, command, **kw):
     return subprocess.run(['ssh', host, command], check=True, **kw)
 
 
-def mac(request, inputs, out):
+def mac(request, inputs, out, kind):
     """Run the turn on the Mac. Returns the checked turn record."""
+    find.require(kind['manifest'], 'set the Codex workload pins in AGENTS (README.md, Build)')
     run_id = uuid.uuid4().hex[:12]
     t = f'{MAC_DIR}/t/{run_id}'
     ssh(MAC, f'mkdir -m700 -p {t} && tar -x -C {t}', input=bundle(request, inputs))
     try:
-        ssh(MAC, f'bash -s {MAC_DIR} {run_id} {CREDENTIAL} "{" ".join(POOLS)}"', input=MAC_RUN.encode())
+        ssh(MAC, f'bash -s {MAC_DIR} {run_id} {kind["credential"]} "{" ".join(POOLS)}" {kind["workload"]} {kind["selector"]}',
+            input=MAC_RUN.encode())
     finally:
         # inputs.img holds the credential.
         ssh(MAC, f'rm -f {t}/inputs.img {t}/workload.img')
     try:
         # The VM has exited once open -W returns; its staged disks and 4 GiB scratch stay behind.
         pulled = ssh(MAC, f'tar -czh --exclude "*.staged" --exclude scratch.img -C {t} out stdout.txt stderr.txt session.json '
-                          f'-C ../.. workload/compose-manifest.json runner/enrollment', capture_output=True).stdout
+                          f'-C ../.. {kind["workload"]}/compose-manifest.json runner/enrollment', capture_output=True).stdout
     finally:
         ssh(MAC, f'rm -rf {t}')
     with tarfile.open(fileobj=io.BytesIO(pulled)) as tar:
@@ -183,9 +200,9 @@ def mac(request, inputs, out):
     (out/'result').mkdir()
     subprocess.run(['/sbin/debugfs', '-R', f'rdump / {out/"result"}', str(out/'out/result.img')], check=True, capture_output=True)
     subprocess.run(['gzip', str(out/'out/result.img')], check=True)
-    shutil.copytree(out/'result'/SELECTOR/'outputs/artifacts', out/'artifacts')
+    shutil.copytree(out/'result'/kind['selector']/'outputs/artifacts', out/'artifacts')
     return turn.from_guest_attest((out/'artifacts/attestation').read_bytes(), request, out/'artifacts', out/'out',
-                                  out/'runner/enrollment', CDHASH, OS_IMAGE, MANIFEST)
+                                  out/'runner/enrollment', CDHASH, OS_IMAGE, kind['manifest'])
 
 
 def bundle(request, inputs):
@@ -210,15 +227,28 @@ def run(args):
     repo, out = args.repo.resolve(), args.out.resolve()
     out.mkdir(parents=True)
     (out/'inputs').mkdir()
-    agent = {'cli_version': CLI_VERSION, 'cli_sha256': CLI_SHA256,
-             'model': args.model, 'tools': args.tools.split(','), 'max_turns': args.max_turns,
-             'wall_seconds': args.wall_seconds, 'settings': {'disableAllHooks': True}}
-    request = turn.canonical({'schema': 'dsmack-agent-turn/1', 'agent': agent, 'prompt': args.prompt,
+    model, wall_seconds = args.model or DEFAULTS[args.agent][0], args.wall_seconds or DEFAULTS[args.agent][1]
+    if args.agent == 'claude':
+        find.require(not args.answers, 'a Claude turn here is an edit turn')
+        agent = {'cli_version': CLI_VERSION, 'cli_sha256': CLI_SHA256,
+                 'model': model, 'tools': args.tools.split(','), 'max_turns': args.max_turns,
+                 'wall_seconds': wall_seconds, 'settings': {'disableAllHooks': True}}
+        question = {}
+    else:
+        find.require(args.answers, 'the Codex workload answers questions: pass --answers')
+        agent = {'cli': 'codex', 'cli_version': CODEX_VERSION, 'cli_sha256': CODEX_SHA256, 'model': model,
+                 'sandbox': 'danger-full-access', 'wall_seconds': wall_seconds, 'settings': {'web_search': 'disabled'},
+                 'count_reroutes': args.count_reroutes}
+        question = {'answers': args.answers.split(','), 'runs': CODEX_RUNS, 'aggregate': args.aggregate}
+    request = turn.canonical({'schema': 'dsmack-agent-turn/1', 'agent': agent, 'prompt': args.prompt, **question,
                               'inputs_sha256': snapshot(repo, out/'inputs'), 'state_in': None})
     (out/'request.json').write_bytes(request)
     print('out:', out, file=sys.stderr)
-    record = mac(request, out/'inputs', out)
+    record = mac(request, out/'inputs', out, AGENTS[args.agent])
     (out/'turn.json').write_text(json.dumps(record, indent=2))
+    if question:
+        print((out/'artifacts/verdict').read_text())
+        return
     patch = out/'artifacts'/'patch'
     subprocess.run(['git', '-C', str(repo), 'apply', '--check', str(patch)], check=True)
     print(patch)
@@ -231,12 +261,19 @@ def main():
     p.add_argument('--repo', type=Path, required=True, help='git checkout; its working tree is the input')
     p.add_argument('--prompt', required=True)
     p.add_argument('--out', type=Path, required=True, help='new local directory for the request and artifacts')
+    p.add_argument('--agent', choices=AGENTS, default='claude')
     p.add_argument('--tools', default='Read,Grep,Glob,Edit,Write')
-    p.add_argument('--model', default='claude-opus-4-8')
+    p.add_argument('--model', help='default claude-opus-4-8 or gpt-6.2-sol')
     p.add_argument('--max-turns', type=int, default=30)
-    p.add_argument('--wall-seconds', type=int, default=480)
+    p.add_argument('--wall-seconds', type=int, help='per run, default 480 (Claude) or 170 (Codex: three runs in one 550 s guest)')
+    p.add_argument('--answers', help='comma-separated fixed answers (Codex)')
+    p.add_argument('--aggregate', choices=('unanimous', 'majority'), default='unanimous')
+    p.add_argument('--count-reroutes', action='store_true',
+                   help='count reroutes and served-model mismatches in the verdict instead of failing the run')
     p.set_defaults(func=run)
-    sub.add_parser('doctor', help='check the Mac for run without launching').set_defaults(func=doctor)
+    p = sub.add_parser('doctor', help='check the Mac for run without launching')
+    p.add_argument('--agent', choices=AGENTS, default='claude')
+    p.set_defaults(func=doctor)
     args = parser.parse_args()
     args.func(args)
 

@@ -1,8 +1,12 @@
 """Run the guest sentinel unchanged, appending every request and response it handles to the chain.
 
 usage: sentinel_rec.py --dashcam DIR --sentinel-source DIR <sentinel arguments>
+
+GET /<token>/dashcam returns the chain so far, {chain: chain.jsonl text, head: head state}, and is not recorded.
 """
 import argparse
+import fcntl
+import json
 import sys
 
 from dashcam import Chain
@@ -19,6 +23,12 @@ handle = sentinel.RunSentinel.handle
 
 
 def recorded(self, method, raw_path, headers, body):
+    if method == 'GET' and raw_path == '/%s/dashcam' % self.token.decode():
+        with open(chain.path, 'a+') as log:
+            fcntl.flock(log, fcntl.LOCK_EX)
+            log.seek(0)
+            recording = {'chain': log.read(), 'head': chain.state.read_text() if chain.state.exists() else ''}
+        return 200, {'content-type': 'application/json'}, json.dumps(recording).encode()
     path = sentinel._redact_path(raw_path, self.token.decode())
     kept = {k: v for k, v in headers.items() if k.lower() not in sentinel.CREDENTIAL_HEADERS}
     chain.append('sentinel', 'request', body or b'', {'method': method, 'path': path, 'headers': kept})

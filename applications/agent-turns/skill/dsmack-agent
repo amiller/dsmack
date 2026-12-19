@@ -32,6 +32,9 @@ MAX_INPUTS = 640 << 10
 MAC = os.environ.get('DSMACK_MAC_HOST')
 # The request binds the latest block of the chain holding the registries, so the attestation shows the turn ran after it.
 BASE_SEPOLIA_RPC = 'https://base-sepolia-rpc.publicnode.com'
+# A card's evidence block is the newest block both of the verifier's built-in RPCs have (RPCS in card-verifier/verify.mjs).
+RPCS = (BASE_SEPOLIA_RPC, 'https://sepolia.base.org')
+CHAIN = {'id': 84532, 'attest': '0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e', 'canary': '0x95afFDb230772F350dF71d1DF5597FCC69a690D3'}
 SELECTOR = 'agent-turns-edit-v1'
 # On the Mac, each workload's dir holds runner/ (DsmackRunner.app, enrollment/, runtime/ with the disk templates and
 # gvproxy, base/) and workload/ (workload.img and compose-manifest.json from mac.py workload, image sha256:d4fcf41e…);
@@ -266,10 +269,56 @@ def view_tree(record, patterns):
             {'C': c, 'record_attestation': find.file_sha(record/'artifacts/attestation')})
 
 
+# sepolia.base.org refuses urllib's default User-Agent.
+def rpc(url, method, params):
+    body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}).encode()
+    return json.load(urllib.request.urlopen(urllib.request.Request(url, body, {'content-type': 'application/json', 'user-agent': 'dsmack-agent'}), timeout=30))['result']
+
+
 def latest_block():
-    body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'eth_getBlockByNumber', 'params': ['latest', False]}).encode()
-    block = json.load(urllib.request.urlopen(urllib.request.Request(BASE_SEPOLIA_RPC, body, {'content-type': 'application/json'}), timeout=30))['result']
+    block = rpc(BASE_SEPOLIA_RPC, 'eth_getBlockByNumber', ['latest', False])
     return {'number': int(block['number'], 16), 'hash': block['hash']}
+
+
+def evidence_block():
+    n = min(int(rpc(u, 'eth_blockNumber', []), 16) for u in RPCS)
+    hashes = {rpc(u, 'eth_getBlockByNumber', [hex(n), False])['hash'] for u in RPCS}
+    find.require(len(hashes) == 1, f'the RPCs disagree on block {n}')
+    return {'number': n, 'hash': hashes.pop()}
+
+
+def card_files(out, source):
+    """The card of the turn in OUT (card-verifier/README.md), as {name: bytes}. A view's holds its record's card in
+    record/, from OUT/record, which run --view links to the record's OUT."""
+    manifest = find.file_sha(out/'out/compose-manifest.bin')
+    find.require(manifest in [m for _, m, _ in WORKLOADS.values()], f'manifest {manifest} is none of WORKLOADS')
+    card = {'card': 'dsmack.agent-check/2', 'source': source, 'pins': {'runner_cdhash': CDHASH, 'os_image': OS_IMAGE, 'manifest': manifest},
+            'chain': CHAIN, 'evidence_block': evidence_block()}
+    inputs = sorted(p for p in (out/'inputs').rglob('*') if p.is_file()) if (out/'inputs').exists() else []
+    files = {'card.json': json.dumps(card, indent=2).encode() + b'\n', 'request.json': (out/'request.json').read_bytes(),
+             **{n: (out/'artifacts'/n).read_bytes() for n in ['verdict', 'attestation'] + sorted(p.name for p in (out/'artifacts').glob('run-*-transcript'))},
+             **{n: (out/'out'/n).read_bytes() for n in ('compose-manifest.bin', 'launch-client-data.bin', 'launch-assertion.cbor')},
+             'inputs.txt': ''.join(f'inputs/{p.relative_to(out/"inputs")}\n' for p in inputs).encode(),
+             **{f'inputs/{p.relative_to(out/"inputs")}': p.read_bytes() for p in inputs}}
+    recording = json.loads(files['request.json']).get('recording')
+    if recording:
+        find.require(find.file_sha(out/'record/artifacts/attestation') == recording['record_attestation'], 'OUT/record is not the record this view names')
+        files |= {'record/' + n: b for n, b in card_files(out/'record', source).items()}
+    return files
+
+
+def card(args):
+    """Write OUT/card/, and with --tar the bundle OUT/card.tar that the verifier page opens."""
+    out = args.out.resolve()
+    files = card_files(out, {k: v for k, v in (('made_by', args.made_by), ('note', args.note)) if v})
+    if (out/'card').exists():
+        shutil.rmtree(out/'card')
+    for name, body in files.items():
+        (out/'card'/name).parent.mkdir(parents=True, exist_ok=True)
+        (out/'card'/name).write_bytes(body)
+    if args.tar:
+        (out/'card.tar').write_bytes(tar(files | {'BUNDLE_FORMAT': b'dsmack.card-bundle/1\n'}, format=tarfile.USTAR_FORMAT))
+    print(out/'card', file=sys.stderr)
 
 
 def run(args):
@@ -286,6 +335,7 @@ def run(args):
     if args.view:
         tree, digest, question['recording'] = view_tree(args.view.resolve(), args.stage.split(',') if args.stage else [])
         kind = 'view'
+        (out/'record').symlink_to(args.view.resolve())
     elif args.repo:
         (out/'inputs').mkdir()
         digest = snapshot(args.repo.resolve(), out/'inputs')
@@ -305,6 +355,7 @@ def run(args):
         verdict = json.loads((out/'artifacts/verdict').read_bytes())
         find.require(find.file_sha(out/'artifacts/recording-enc') == verdict['recording']['sha256'], 'recording-enc is not the verdict\'s')
     if args.answers or args.record:
+        card(args)
         return print((out/'artifacts'/'verdict').read_text())
     patch = out/'artifacts'/'patch'
     subprocess.run(['git', '-C', str(args.repo), 'apply', '--check', str(patch)], check=True)
@@ -334,7 +385,16 @@ def main():
     p.add_argument('--answers', help='comma-separated answer enum; makes a read-only question turn instead of an edit')
     p.add_argument('--runs', type=int, default=1)
     p.add_argument('--aggregate', default='unanimous', choices=['unanimous', 'majority'])
+    p.add_argument('--made-by', help='a link the card names as the origin of what the agent read (card.json source; not checked)')
+    p.add_argument('--note', help='the card maker\'s note on it (card.json source; not checked)')
+    p.add_argument('--tar', action='store_true', help='also write the card bundle OUT/card.tar')
     p.set_defaults(func=run)
+    p = sub.add_parser('card', help='write OUT/card/, the verifier\'s card of a question, record or view turn')
+    p.add_argument('out', type=Path, metavar='OUT')
+    p.add_argument('--made-by', help='a link the card names as the origin of what the agent read (not checked)')
+    p.add_argument('--note', help='the card maker\'s note on it (not checked)')
+    p.add_argument('--tar', action='store_true', help='also write the card bundle OUT/card.tar')
+    p.set_defaults(func=card)
     sub.add_parser('doctor', help='check the Mac for run without launching').set_defaults(func=doctor)
     args = parser.parse_args()
     args.func(args)

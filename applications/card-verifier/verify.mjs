@@ -242,7 +242,7 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
     v("request.inputs_sha256", request.inputs_sha256);
     must(digest === request.inputs_sha256, "inputs do not hash to request.inputs_sha256");
     if (typeof request.tab === "string") must(inputPaths.includes(request.tab), "request.tab is not an input");
-    if (!src.commit) { v("Source", `the card names no source commit for these files; the card maker points to ${src.made_by} as their origin (not checked)`, src.made_by); return; }
+    if (!src.commit) { v("Source", src.made_by ? `the card names no source commit for these files; the card maker points to ${src.made_by} as their origin (not checked)` : "the card names no source"); return; }
     for (const [p, b] of inputFiles) {
       const r = await reach(`https://raw.githubusercontent.com/${src.repo}/${src.commit}/${p}`);
       must(r.ok, `${p}: ${r.status} at ${src.commit}`);

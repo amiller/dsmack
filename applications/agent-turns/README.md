@@ -260,8 +260,9 @@ the text files (`--stage '*/text.txt,*/page.json'`) when the screenshots do not 
 
 Build both workloads from the browser build above with `$M workload --image image-b --base base-8783a3be --record
 --browser <work>/browser/image --wg-endpoint 146.70.202.18:51820 --out workload-r` and `$M workload --image image-b
---base base-8783a3be --question-runs 3 --out workload-v`, installed in `~/dsmack-agent-record-20261218` and
-`~/dsmack-agent-view-20261218` with `runner` linked as above.
+--base base-8783a3be --question-runs 3 --out workload-v`, installed in `~/dsmack-agent-record-lines-20261218` and
+`~/dsmack-agent-view-lines-20261218` with `runner` linked as above (the whole-file workloads before line ranges stay in
+`~/dsmack-agent-record-20261218` and `~/dsmack-agent-view-20261218` for their cards).
 
 ```sh
 python3 applications/tab-teleport/sender/teleport.py --browser chrome --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude-rec.json'

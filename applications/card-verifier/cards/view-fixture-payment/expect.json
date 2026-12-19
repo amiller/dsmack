@@ -1,0 +1,12 @@
+{
+  "prompt": "Did I pay @host $40 with memo souk-7f3a?",
+  "answers": [
+    "yes",
+    "no",
+    "unclear"
+  ],
+  "answer": "yes",
+  "manifest": "ab8e877f0124ea1edb3048c358820fb39106b4c4eb6bfed6e0955b3c5efc3f4d",
+  "bound_block_min": 73652685,
+  "record_C": "da97201fb83691ebd590a9574b8b53ee55b97800a5f798bfcca20dac71928a64"
+}

@@ -1,0 +1,21 @@
+{
+  "card": "dsmack.agent-check/2",
+  "source": {
+    "made_by": "https://github.com/amiller/dsmack/blob/b583624b05a575f2d46396ad55e3730c10abdc53/applications/tab-teleport/browser/fixture.py",
+    "note": "The pages are fixture.py in the browser image, served on the guest's loopback; they show a fixed test account to a browser holding applications/tab-teleport/browser/fixture-tab.json."
+  },
+  "pins": {
+    "runner_cdhash": "0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f",
+    "os_image": "8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030",
+    "manifest": "ab8e877f0124ea1edb3048c358820fb39106b4c4eb6bfed6e0955b3c5efc3f4d"
+  },
+  "chain": {
+    "id": 84532,
+    "attest": "0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e",
+    "canary": "0x95afFDb230772F350dF71d1DF5597FCC69a690D3"
+  },
+  "evidence_block": {
+    "number": 73653255,
+    "hash": "0x77bc89809d8a531aba20c99260aa49fb918d0da4d6bf466ef617acd823743cd0"
+  }
+}

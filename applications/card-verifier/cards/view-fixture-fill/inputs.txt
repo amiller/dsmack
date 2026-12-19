@@ -1,0 +1,2 @@
+inputs/lines/002/lines.json
+inputs/lines/002/text.txt:1-5

@@ -1,0 +1,3 @@
+inputs/lines/003/lines.json
+inputs/lines/003/text.txt:2-2
+inputs/lines/003/text.txt:4-4

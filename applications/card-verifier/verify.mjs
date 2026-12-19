@@ -128,6 +128,9 @@ function readTranscript(raw) {
   return { events, init, turns, calls, cwd, rel, thinking, limits, result: events.at(-1) };
 }
 
+// One request at a time per RPC across every reader in this process, at most 10 a second: sepolia.base.org answers 429
+// above 25 a second from one IP, and other processes on the IP (a test run's CLI children, other verifiers) share that.
+const queue = new Map();
 export function chainReader(rpcs) {
   const send = async (rpc, method, params) => {
     const res = await reach(rpc, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
@@ -138,11 +141,9 @@ export function chainReader(rpcs) {
     if (r.error) throw new Unchecked(`${rpc} ${method}: ${JSON.stringify(r.error)}`);
     return r.result;
   };
-  // One request at a time per RPC, at most 20 a second: sepolia.base.org answers 429 above 25.
-  const queue = new Map();
   const one = (rpc, method, params) => {
     const p = (queue.get(rpc) ?? Promise.resolve()).then(() => send(rpc, method, params));
-    queue.set(rpc, p.catch(() => {}).then(() => new Promise((ok) => setTimeout(ok, 50))));
+    queue.set(rpc, p.catch(() => {}).then(() => new Promise((ok) => setTimeout(ok, 100))));
     return p;
   };
   const req = async (method, params, pick = (x) => typeof x === "string" ? x.toLowerCase() : x) => {
@@ -280,7 +281,7 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
   });
 
   const model = request.agent.model;
-  ctx.runs = transcripts.map((t, i) => ({ n: i + 1, calls: t.calls, turns: t.result.num_turns, version: t.init[0]?.claude_code_version,
+  ctx.runs = transcripts.map((t, i) => ({ n: i + 1, cli: "Claude Code", calls: t.calls, turns: t.result.num_turns, version: t.init[0]?.claude_code_version,
     models: [...new Set(t.turns.map((e) => e.message.model))], thinking: t.thinking }));
   if (record) await step("Recording", "The record turn's verdict gives C (the recording's tree_digest), the sha256 of recording-enc and each snapshot's time and origin; find.py checked the run was the pinned model using only allowed tools, and sealed its transcript in the recording", async (v) => {
     const rec = verdict.recording;

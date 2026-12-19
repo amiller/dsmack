@@ -32,9 +32,10 @@ are older than `maxKeyAge` seconds (0 turns the age limit off). Raising the
 floor therefore retires already-enrolled keys, and the age limit forces a new
 key, enrolled with a fresh version check.
 
-The recorded version is the one at enrollment. macOS on Apple silicon cannot be
-downgraded without erasing the disk, which destroys the attested key, so the
-recorded version is a lower bound on the version the key's device is running.
+The recorded version is the one at enrollment. The check relies on macOS on
+Apple silicon not being downgradable without erasing the disk, which destroys
+the attested key; under that assumption the recorded version is a lower bound on
+the version the key's device is running.
 
 The leaf circuit does not expose this extension, so the ZK path stores version
 0 and any nonzero floor rejects ZK enrollments.

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""private_inputs.py MANIFEST OUT TURN TREE < CREDENTIAL: write OUT, a turn's private input disk on the Mac.
+"""private_inputs.py MANIFEST OUT TURN TREE [TAB WG_PROFILE] < CREDENTIAL: write OUT, a turn's private input disk on the Mac.
 
 The disk (vde, dsmack.private-input-transport/1) holds one runtime-input envelope for MANIFEST's exact bytes, at
 envelopes/<name>.envelope.json in a ustar stream zero-padded to 512 bytes. It carries the request and the snapshot
 (env `TURN` and the gzipped `TREE_0`, `TREE_1`, ..., base64, for the agent), the credential export_subscription.py pipes in (for the sentinel) and a
-fresh sentinel token. Nothing is printed. Runs under the Mac's /usr/bin/python3.
+fresh sentinel token, and for a browser turn the tab (gzipped, base64, as TAB_0, TAB_1, ...) and the WireGuard profile
+(for the browser). Nothing is printed. Runs under the Mac's /usr/bin/python3.
 """
 import base64
 import gzip
@@ -28,10 +29,18 @@ b64 = lambda raw: base64.b64encode(raw).decode()
 tree_b64 = b64(gzip.compress(open(tree, 'rb').read(), mtime=0))
 CHUNK = 96 << 10  # Linux caps one env string at 128 KiB
 parts = {'TREE_%d' % i: tree_b64[o:o + CHUNK] for i, o in enumerate(range(0, len(tree_b64), CHUNK))}
+if len(sys.argv) > 5:
+    tab_b64 = b64(gzip.compress(open(sys.argv[5], 'rb').read(), mtime=0))
+    tab = {'TAB_%d' % i: tab_b64[o:o + CHUNK] for i, o in enumerate(range(0, len(tab_b64), CHUNK))}
+    if not set(tab) <= {e['name'] for e in json.loads(manifest)['allowed_envs']}:
+        raise SystemExit('the tab is %d bytes gzipped, more than the workload takes' % len(tab_b64))
+    parts |= tab | {'WG_PROFILE': open(sys.argv[6]).read()}
 envelope = json.dumps({'runtime_input_version': 4, 'manifest_sha256': hashlib.sha256(manifest).hexdigest(),
                        'env': {'TURN': b64(open(turn, 'rb').read()), **parts, 'SENTINEL_ENDPOINT': 'http://sentinel:8100/' + token,
                                'SENTINEL_TOKEN': token, 'SENTINEL_CREDENTIAL': credential}},
                       sort_keys=True, separators=(',', ':')).encode()
+if len(envelope) > 1 << 20:
+    raise SystemExit('private inputs are %d bytes; the guest takes 1 MiB' % len(envelope))
 buf = io.BytesIO()
 with tarfile.open(fileobj=buf, mode='w', format=tarfile.USTAR_FORMAT) as t:
     name = json.loads(manifest)['name']

@@ -16,6 +16,7 @@ const REPO = "https://github.com/amiller/dsmack", blob = (commit, path) => `${RE
 const WORKLOADS = {
   a503c76072427c05cc7ba601d818ecef1e4dac4c5640029bd43140b4a177b1df: { commit: "43868464c201c7443c914f88694a5ef385113e04", line: 75, browser: false, sentence: false },
   b94885c2d579b9c40373ca28388d647eadc76517d4ca4a9da8dd576a94558285: { commit: "45b14acb71a8052fcd3c008db2c4e4a4332ee329", line: 81, browser: true, sentence: true },
+  "9bb8e2c572c612cc7ef2a19a3e732d31d91f2c41bf23b0dc0e1ac3e7772c79d0": { commit: "1ea83b4bbdc11c9f5898059c5612e1b370be4a40", line: 81, browser: true, sentence: true },
 };
 const AGENT_DOCKERFILE = blob("main", "applications/agent-turns/Dockerfile");
 const FIND_PY = "/opt/agent-turns/find.py", LAUNCH_DOMAIN = "dsmack.appattest.assertion/4";
@@ -138,7 +139,7 @@ export async function verifyCard(load, { rpcs = [] } = {}) {
   const manifest = JSON.parse(dec.decode(f["compose-manifest.bin"])), compose = JSON.parse(manifest.docker_compose_file);
   const a = await decodeAttestation(f.attestation);
   const transcripts = Array.from({ length: request.runs }, (_, i) => readTranscript(f[`run-${i + 1}-transcript`]));
-  const inputPaths = dec.decode(await load("inputs.txt")).trim().split("\n").map((p) => p.replace(/^inputs\//, ""));
+  const inputPaths = dec.decode(await load("inputs.txt")).trim().split("\n").filter(Boolean).map((p) => p.replace(/^inputs\//, ""));
   const inputFiles = await Promise.all(inputPaths.map(async (p) => [p, await load("inputs/" + p)]));
   const eb = card.evidence_block, chain = chainReader([...RPCS, ...rpcs]), E = eb.number;
   const layers = [], step = async (layer, what, fn) => {
@@ -191,7 +192,7 @@ export async function verifyCard(load, { rpcs = [] } = {}) {
     v("tree_digest", digest);
     v("request.inputs_sha256", request.inputs_sha256);
     must(digest === request.inputs_sha256, "inputs do not hash to request.inputs_sha256");
-    if ("tab" in request) must(inputPaths.includes(request.tab), "request.tab is not an input");
+    if (typeof request.tab === "string") must(inputPaths.includes(request.tab), "request.tab is not an input");
     if (!src.commit) { v("Source", `the card names no source commit for these files; the card maker points to ${src.made_by} as their origin (not checked)`, src.made_by); return; }
     for (const [p, b] of inputFiles) {
       const r = await fetch(`https://raw.githubusercontent.com/${src.repo}/${src.commit}/${p}`);
@@ -308,7 +309,8 @@ export async function verifyCard(load, { rpcs = [] } = {}) {
 
 function claim({ request: q, verdict: d, inputs }) {
   const g = q.agent;
-  const on = "tab" in q ? `with a browser holding the tab in ${q.tab}` : `in a directory holding the ${inputs.length} input files listed below`;
+  const on = typeof q.tab === "string" ? `with a browser holding the tab in ${q.tab}`
+    : q.tab ? "with a browser holding a tab that the Mac gave the browser service alone as a private input (not in the card)" : `in a directory holding the ${inputs.length} input files listed below`;
   return `${g.model} in Claude Code ${g.cli_version} (tools ${g.tools.join(", ")}; at most ${g.max_turns} turns and ${g.wall_seconds} s per run) ` +
     `was given the prompt below ${on}, ${q.runs} times. The allowed answers were ${q.answers.map((x) => `"${x}"`).join(", ")}. ` +
     `The runs answered ${d.run_answers.map((x) => `"${x}"`).join(", ")}; under the "${q.aggregate}" rule the verdict is "${d.answer}".`;
@@ -332,7 +334,7 @@ function trusted({ card, compose, prompt, block, rpcs }, ctx) {
     { text: `The base image ${card.pins.os_image}. base-vm/browser-sandbox-v1/image.sha256 recorded it at commit ad7c7c9, where the image-repro workflow derived it from source (run 41814071412); main records a later image now.`, href: `${REPO}/actions/runs/41814071412` },
     { text: `The guest's container images: ${images.map(imageRef).join("; ")}. The agent image is built FROM parent sha256:dedc0825… (Claude Code 2.1.187, /usr/local/bin/claude sha256 b49be8a5…), whose own build is not public; its layers and history are in the pulled image, and agent-turns has pinned it since commit 3760c56. The find.py in each published agent image is byte-identical to the one at the commit that pinned its workload (docs/agent-image-provenance.md). The prompt suffix shown is find.py's text at ${prompt.commit.slice(0, 7)}, the commit that pinned this workload.`, href: AGENT_DOCKERFILE },
     { text: "Anthropic's API for the model name. The model in the transcripts is what the API reported to Claude Code through the sentinel service; Anthropic signs nothing here." },
-    { text: "The operator's private-input disk. It carries the request, the inputs (env TURN and TREE_0..7) and the Claude credential, and is not measured. Only find.py's in-guest check that the inputs hash to request.inputs_sha256 binds them to the attestation." },
+    { text: "The operator's private-input disk. It carries the request, the inputs (env TURN and TREE_0..7) and the Claude credential" + (compose.services.browser?.volumes?.includes("/run/dsmack:/run/dsmack:rw") ? ", and for the browser service alone the tab (TAB_0..7) and the WireGuard profile (WG_PROFILE)" : "") + ", and is not measured. Only find.py's in-guest check that the inputs hash to request.inputs_sha256 binds them to the attestation." },
   ];
 }
 
@@ -343,6 +345,7 @@ function unchecked({ card, request, verdict, runs, inputs }, ctx) {
     { text: `Whether the answer "${verdict.answer}" is right. The card shows what the agent concluded, not that it is true.` },
     { text: `What the agent saw beyond its transcripts. Across the runs it opened ${reads.length ? reads.join(", ") : "no files"}${"tab" in request ? "" : ` (${reads.length} of ${inputs.length} inputs)`} and ran ${other.join("; ") || "nothing else"}. Whatever the answer depends on outside that, the agent assumed.` },
     ...("tab" in request ? [{ text: `What served the pages the agent visited. ${card.source.note ? `The card maker says: ${card.source.note} (not checked)` : "The card does not say."}`, href: card.source.made_by }] : []),
+    ...(request.tab === true ? [{ text: "Which tab the browser held. It reached the browser service as a private input, which neither the request nor the attestation commits to; the manifest shows which service received it and where that service could connect." }] : []),
     { text: `Which Mac and operator ran it. The App Attest key ${ctx.keyId} is enrolled in the registry; nothing ties it to a person or a place.` },
     { text: request.bound_block ? `When it ran, beyond "after block ${request.bound_block.number}".` : "When it ran. The request binds no block and the evidence carries no timestamp." },
     { text: "What the launch's receipt-evidence digest covers (the runner's record of the base VM launch). It is shown in the Launch layer and bound by the launch assertion, but its body is not in the card." },
@@ -385,6 +388,7 @@ export function manifestLines(m, compose) {
       `service ${name}: image ${s.image}`,
       `    runs ${[...(s.entrypoint ?? []), ...(s.command ?? [])].join(" ")}${s.read_only ? " (read-only root)" : ""}`,
       `    private env ${envs(name).join(", ") || "none"}; egress ${egress(name).join(", ") || "none"}; volumes ${(s.volumes ?? []).join(", ") || "none"}`]),
+    "the base image's runner mounts /workspace/state, /workspace/artifacts and (with several services) /workspace/shared into every service as uid 1000, whatever the volumes say; /run/dsmack only where listed",
     `artifacts ${m.outputs.artifacts.map((x) => x.name).join(", ")}`,
     `limits: ${m.limits.timeout_s} s, output ${m.limits.output_max_bytes} B, workspace ${m.limits.workspace_max_bytes} B`,
   ];

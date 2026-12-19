@@ -17,7 +17,7 @@ python3 dev_test.py          # fixture login, capture, fresh browser, teleport w
 
 Send a real tab, either way:
 
-- Command line: `python3 sender/teleport.py --browser brave --domain youtube.com --url https://www.youtube.com/ --dev`. Run it yourself, since it unlocks your keyring. It needs `yt-dlp`.
+- Command line: `python3 sender/teleport.py --browser chrome --domain youtube.com --url https://www.youtube.com/ --dev`. Run it yourself, since it unlocks your keyring. It needs `yt-dlp`.
 - Extension: load `extension/` unpacked in your browser (chrome://extensions, Developer mode, Load unpacked), open the tab, click Tab Teleport, then Teleport this tab.
 
 Then watch at http://127.0.0.1:6081/vnc.html or drive it:
@@ -31,7 +31,7 @@ The bridge accepts only JSON with no web-page origin, so pages open in your own 
 ## Attested guest on a Mac
 
 `guest/` runs the same browser as a networked dsmack workload. The guest rootfs is read-only, so the guest image moves
-`/tmp` and the home directory onto the state volume. Chromium runs with `--no-sandbox` and sends every connection, DNS included, through `dsmack-egress local` on 127.0.0.1:1080, a SOCKS5
+`/tmp` and the home directory to `$PRIVATE`, by default the state volume. Chromium runs with `--no-sandbox` and sends every connection, DNS included, through `dsmack-egress local` on 127.0.0.1:1080, a SOCKS5
 server on a userspace WireGuard netstack. The WireGuard profile is the private input `WG_PROFILE`. The measured egress
 allows only the WireGuard endpoint over UDP and the host link.
 
@@ -63,8 +63,19 @@ build, image and manifest pinned in `sender/guest-pins.json`, and name the `brow
 
 ```
 ssh -O forward -L 18795:127.0.0.1:18795 mini-mesh       # the Mac's host link, over the existing ssh master
-python3 sender/teleport.py --browser brave --domain youtube.com --url https://www.youtube.com/ --to http://127.0.0.1:18795
+python3 sender/teleport.py --browser chrome --domain youtube.com --url https://www.youtube.com/ --to http://127.0.0.1:18795
 ```
 
 The Mac's host link relays the bundle into the guest, so on someone else's Mac the bundle must instead be sealed to
 the guest's key (`/v1/GetSecret`).
+
+## Send a tab to an agent turn
+
+An [agent turn](../agent-turns/README.md#browser-questions) runs this guest image, built with `PRIVATE=/run/dsmack`, as
+the browser of a Claude Code agent that answers a question about the tab. `--emit` writes the bundle to stdout, and the
+Mac takes it as a private input of the next turn and deletes it after that run:
+
+```
+python3 sender/teleport.py --browser chrome --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude.json'
+DSMACK_MAC_HOST=mini-mesh python3 ../agent-turns/skill/dsmack-agent run --tab-secret claude --prompt 'Which plan is paid this month?' --answers 'Pro,Max 5x,Max 20x,Team,Enterprise,none,unclear' --runs 3 --tools 'Read,Bash(tt:*)' --out claude-billing-card-1
+```

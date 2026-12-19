@@ -101,12 +101,11 @@ class FindTest(unittest.TestCase):
         self.assertEqual((local/'NOTES.md').read_text(), 'f returns 2\n')
 
     def test_browser_turn_teleports_each_run_and_allows_only_tt(self):
-        (self.inputs/'tab.json').write_text('{"url": "http://localhost:8000/"}')
-        self.spec |= {'tab': 'tab.json', 'inputs_sha256': find.tree_digest(self.inputs)}
+        self.spec['tab'] = True
         self.spec['agent']['tools'] = ['Read', find.BROWSER_TOOL]
         with mock.patch.object(find, 'teleport') as teleport:
             self.assertEqual(self.run_mode('browser')['run_answers'], ['yes']*3)
-        self.assertEqual(teleport.call_args_list, [mock.call({'url': 'http://localhost:8000/'})]*3)
+        self.assertEqual(teleport.call_args_list, [mock.call()]*3)
 
     def test_substituted_model_refused(self):
         with self.assertRaisesRegex(ValueError, 'model mismatch'):

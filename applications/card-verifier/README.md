@@ -29,7 +29,8 @@ newest block all of them have.
   Code version and sha256, tools, limits), `inputs_sha256`, and for new cards `bound_block`.
 - `verdict`, `run-N-transcript`, `attestation`: the guest's artifacts.
 - `compose-manifest.bin`, `launch-client-data.bin`, `launch-assertion.cbor`: the runner's launch files.
-- `inputs.txt` and `inputs/`: the input files.
+- `inputs.txt` and `inputs/`: the input files. A browser card whose request has `"tab": true` has none: the tab
+  reached the browser service as a private input and is not in the card.
 
 ## The layers
 

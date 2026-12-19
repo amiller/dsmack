@@ -61,6 +61,7 @@ class H(BaseHTTPRequestHandler):
             if self.path == '/result':
                 w = waiting[b['id']]; w[1] = b; w[0].set(); return self.send(200, {})
             if self.path == '/teleport':
+                if b == {}: b = json.load(open('/tmp/tab.json'))  # an agent turn's tab, which guest.sh stored
                 restarted = set_traits(b['traits'])
                 return self.send(200, {'restarted': restarted, **run('apply', b)})
             if self.path == '/run':

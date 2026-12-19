@@ -190,7 +190,8 @@ def codex_observe(transcript, agent, calls):
     require(messages, 'Codex gave no answer')
     require(calls, 'no model call went through the sentinel')
     require(all(c['requested_model'] == agent['model'] for c in calls), 'Codex requested a model other than the pin')
-    mismatches = [c for c in calls if {c['response_model'], c['openai_model'], *c['event_openai_model']} - {None} != {agent['model']}]
+    mismatches = [c for c in calls if c['response_model'] != agent['model']
+                  or {c['openai_model'], *c['event_openai_model']} - {None, agent['model']}]
     require(agent.get('count_reroutes') or not (reroutes or mismatches), 'served model differs from the requested model')
     served = sorted({c['response_model'] for c in calls} - {None})
     return messages[-1], served, len(calls), {'model_calls': calls, 'reroutes': reroutes, 'mismatches': len(mismatches)}

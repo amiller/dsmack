@@ -42,11 +42,12 @@ CODEX_RUNS = 3
 # and auth.openai.com resolve into Cloudflare's published 104.16.0.0/13 and 172.64.0.0/13 (cloudflare.com/ips-v4).
 AGENTS = {
     'claude': {'selector': 'agent-turns-edit-v1', 'args': [], 'artifacts': ['patch', 'run-1-transcript', 'verdict', 'attestation'],
-               'egress': [{'destination': '160.79.104.0/23', 'protocol': 'tcp', 'port': 443}]},
+               'egress': [{'destination': '160.79.104.0/23', 'protocol': 'tcp', 'port': 443}], 'output_max_bytes': 16 << 20},
     'codex': {'selector': 'agent-turns-codex-v1', 'args': ['--cli', '/usr/local/bin/codex'],
               'artifacts': ['verdict', 'attestation', 'dashcam-head', 'dashcam-chain',
                             *[f'run-{n}-{k}' for n in range(1, CODEX_RUNS + 1) for k in ('transcript', 'verdict', 'stderr')]],
-              'egress': [{'destination': c, 'protocol': 'tcp', 'port': 443} for c in ('104.16.0.0/13', '172.64.0.0/13')]}}
+              'egress': [{'destination': c, 'protocol': 'tcp', 'port': 443} for c in ('104.16.0.0/13', '172.64.0.0/13')],
+              'output_max_bytes': 64 << 20}}
 
 
 def canonical(value):
@@ -101,10 +102,6 @@ def manifest(digest, base, agent):
                   'environment': {'TMPDIR': '/workspace/state'},
                   'volumes': ['state:/workspace/state:rw', 'artifacts:/workspace/artifacts:rw', '/var/run/dstack.sock:/var/run/dstack.sock:ro']},
         'sentinel': {'image': image, 'read_only': True, 'entrypoint': python + ['/opt/agent-turns/sentinel_env.py', agent]}}
-    if agent == 'codex':
-        # The sentinel writes the dashcam chain in its own container filesystem; the contract allows no volume the
-        # agent could not also write.
-        del services['sentinel']['read_only']
     return canonical({
         'manifest_version': 4, 'name': kind['selector'], 'runner': RUNNER, 'base_vm': base_vm(base),
         'harness': {'name': 'python-application', 'path': '/usr/bin/python3.11', 'sha256': PYTHON, 'version': 'agent-turns-2'},
@@ -116,7 +113,7 @@ def manifest(digest, base, agent):
         'runtime_inputs': {'env': {'mode': 'inject'}, 'stdin': {'max_bytes': 0, 'mode': 'none'},
                            'user_config': {'max_bytes': 0, 'mode': 'none'}},
         'network': {'mode': 'nat', 'listen_ports': [], 'egress': [], 'service_egress': {'sentinel': kind['egress'] + RESOLVER}},
-        'limits': {'output_max_bytes': 16 << 20, 'timeout_s': 550, 'workspace_max_bytes': 256 << 20},
+        'limits': {'output_max_bytes': kind['output_max_bytes'], 'timeout_s': 550, 'workspace_max_bytes': 256 << 20},
         'outputs': {'completion_service': 'agent', 'capture': ['stdout', 'stderr'],
                     'artifacts': [{'name': n, 'path': '/workspace/artifacts/' + n} for n in kind['artifacts']]}})
 

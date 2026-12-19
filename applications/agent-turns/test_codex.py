@@ -224,6 +224,10 @@ class TestCodexTurn:
         with pytest.raises(ValueError, match='served model differs'):
             self.run(served='gpt-5.2')
 
+    def test_missing_response_model_is_a_mismatch_even_when_a_header_names_the_pin(self):
+        with pytest.raises(ValueError, match='served model differs'):
+            self.run(served=None, header=MODEL)
+
     def test_reroute_fails(self):
         with pytest.raises(ValueError, match='served model differs'):
             self.run(served=None, header='gpt-5.2', fixture='codex-exec-reroute.jsonl')

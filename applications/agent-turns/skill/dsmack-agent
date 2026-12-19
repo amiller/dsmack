@@ -67,7 +67,7 @@ cd "$T"
 if [ "$6" = agent-turns-edit-v1 ]; then
   python3 -I -B helpers/export_subscription.py --source "$HOME/$3" --emit-credential-stdout
 else
-  cat "$HOME/$3"
+  python3 -I -c 'import json,sys; sys.stdout.write(json.dumps(json.load(sys.stdin), separators=(",", ":")))' < "$HOME/$3"
 fi | python3 -I -B helpers/private_inputs.py $W/compose-manifest.json inputs.img request.json tree.tar
 cp -c $W/workload.img workload.img
 P=$4

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Teleport one site's session from your own Chromium-family browser into a receiver browser.
 
-  python3 teleport.py --browser brave --domain youtube.com --url https://www.youtube.com/ --dev
+  python3 teleport.py --browser chrome --domain youtube.com --url https://www.youtube.com/ --dev
 
 yt-dlp decrypts cookie values; the cookie database gives the attributes yt-dlp drops (HttpOnly, SameSite,
 session). localStorage comes from the profile's LevelDB. The bundle goes straight to the bridge, never to disk, or with

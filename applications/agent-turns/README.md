@@ -209,10 +209,10 @@ $M workload --image image-b --base base-8783a3be --question-runs 3 --browser <wo
 installed in `~/dsmack-agent-browser-proton-20261218` like the question workload. The base is
 8783a3be because its validator knows `network.service_egress` and the `/run/dsmack` mount.
 
-A claude.ai card, from the repo root on the laptop, with the billing page open in Brave:
+A claude.ai card, from the repo root on the laptop, with the billing page open in Chrome:
 
 ```sh
-python3 applications/tab-teleport/sender/teleport.py --browser brave --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude.json'
+python3 applications/tab-teleport/sender/teleport.py --browser chrome --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude.json'
 DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --tab-secret claude --prompt 'Which plan is paid this month?' --answers 'Pro,Max 5x,Max 20x,Team,Enterprise,none,unclear' --runs 3 --tools 'Read,Bash(tt:*)' --out local-data/claude-billing-card-1
 ```
 

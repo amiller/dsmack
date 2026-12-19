@@ -8,3 +8,5 @@
   Access-Control-Allow-Origin: *
 /cards/*
   Access-Control-Allow-Origin: *
+/*
+  Content-Security-Policy: frame-ancestors 'none'

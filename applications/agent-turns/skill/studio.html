@@ -146,7 +146,7 @@ async function preview(version) {
     const data = await api('preview', request()); if (version !== previewVersion) return;
     $('preview-status').textContent = '';
     for (const file of data.disclose) { const block = el('div'); block.append(el('h3', file.name + ' · ' + file.bytes + ' bytes'), file.text === null ? el('p', 'A screenshot of the whole visible page. The leak check does not read images.', 'fail') : el('pre', file.text)); $('disclose').append(block); }
-    if (!data.hits.length) $('hits').append(el('p', "None of the recording's other " + data.needles + ' lines of 8+ characters or page URLs appear in what this view discloses', 'pass'));
+    if (!data.hits.length) $('hits').append(el('p', "None of the recording's other " + data.needles + ' lines or page URLs appear in what this view discloses', 'pass'));
     else {
       $('hits').append(el('p', 'Other recording text appears in this view:', 'fail')); const list = el('ul');
       for (const h of data.hits) { const where = h.file === 'question' ? 'the question or answers text' : h.file.startsWith('record/') ? 'the record card the view card holds' : 'staged files'; list.append(el('li', h.label + ' — ' + where + ' · ' + h.file + ' · offset ' + h.offset + ' · ' + h.times + ' times')); }

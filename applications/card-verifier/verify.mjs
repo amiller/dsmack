@@ -8,11 +8,13 @@ export const CHAIN = { name: "Base Sepolia", id: 84532, attest: "0x04f57D219B1CE
   canary: "0x95afFDb230772F350dF71d1DF5597FCC69a690D3", explorer: "https://sepolia.basescan.org" };
 // Base Sepolia RPCs run by different operators (Coinbase, which runs Base, and Sentio), each serving eth_call back to the
 // registry's deployment (block 52374610) and CORS. Every chain read goes to all of them, plus any the user adds, and
-// they must answer identically. (publicnode.com keeps state for about 310 days, and refuses older eth_calls.)
+// they must answer identically; an added RPC that answers must answer the same, and its errors are reported without
+// deciding a layer. (publicnode.com keeps state for about 310 days, and refuses older eth_calls.)
 export const RPCS = ["https://sepolia.base.org", "https://base-sepolia.rpc.sentio.xyz"];
 const REPO = "https://github.com/amiller/dsmack", blob = (commit, path) => `${REPO}/blob/${commit}/${path}`;
-// The agent workloads this verifier knows, by manifest sha256: the dsmack commit that pinned the workload in
-// skill/dsmack-agent, the line of find.py prompt() there, and how that find.py builds the prompt and reads the reply:
+// The agent workloads this verifier knows, by manifest sha256: a dsmack commit whose find.py is byte-identical to the
+// one in the workload's agent image (the commit it was built from, or the one that pinned it), the line of find.py
+// prompt() there, and how that find.py builds the prompt and reads the reply:
 // at 4386846 prompt() has no browser text and admit_verdict parses the whole reply as JSON; at 45b14ac (2531be8)
 // prompt() has the browser text and admit_verdict takes an object after a leading sentence.
 const WORKLOADS = {
@@ -27,6 +29,8 @@ const WORKLOADS = {
   ab8e877f0124ea1edb3048c358820fb39106b4c4eb6bfed6e0955b3c5efc3f4d: { commit: "b583624b05a575f2d46396ad55e3730c10abdc53", line: 81, browser: true, sentence: true, lines: true },
   // The line-range view whose find.py also admits a citation of text.txt at a line inside a staged range text.txt:A-B.
   "24f776cd6882f4310f4f335bbc0ca0c288378a4a6945c9c0d0cbaf420ed74db8": { commit: "1d6d60a9121c26231c65821f3fa5730f55f4d07e", line: 87, browser: true, sentence: true, lines: true },
+  // The same view whose find.py also takes only 16-byte salts and only the settings in SETTINGS.
+  d9028a093072ecc4e010172d36104ff0d01e42a578fe83426e2e16ff204e01f8: { commit: "1e5ba8c065dde2c616dcd8fecc2831c0f5c0dcd8", line: 88, browser: true, sentence: true, lines: true },
   // A Codex question (request.agent.cli "codex"), whose sentinel keeps only each call's model fields in the dashcam chain.
   "5ae51949a859eab18c26897544ce7b1ff181e88a9ff3b074d769f2a2ea12c524": { commit: "08df4454cc2a4d67924393e78f13acd7eb42abf8", line: 87, browser: true, sentence: true },
   // An edit turn (edit_prompt() at line 113); this verifier does not read edit cards yet.
@@ -34,6 +38,11 @@ const WORKLOADS = {
 };
 const AGENT_DOCKERFILE = blob("main", "applications/agent-turns/Dockerfile");
 const FIND_PY = "/opt/agent-turns/find.py", LAUNCH_DOMAIN = "dsmack.appattest.assertion/4";
+// The settings a turn may pass its CLI: more could add hooks, a shell helper or another model provider. find.py enforces
+// them in the guest since 1e5ba8c; the verifier holds every card to them.
+const SETTINGS = { claude: { disableAllHooks: true }, codex: { web_search: "disabled" } };
+// What a Codex run may do: run commands in its sandbox and keep a plan; a web search, file change or MCP call fails.
+const CODEX_TOOLS = ["shell", "todo_list"];
 const CANARY_KINDS = ["Forgery", "Guest", "Runner", "Owner", "Oracle"];
 
 // A read that could not be made (network error, timeout, rate limit, server or RPC error). Its layer reads
@@ -110,6 +119,9 @@ export function allowedCall(tools, call) {
     && !/[;&|`$<>()\n\\]/.test(call.input.command));
 }
 
+// The pages (NNN) a view staged, whole or as line ranges; page NNN is the record's snapshot NNN.
+const stagedPages = (staged) => [...new Set(staged.map((s) => s.match(/^(\d+)\//)?.[1]).filter(Boolean))].sort();
+
 const aggregate = (xs, rule) => rule === "unanimous" ? (new Set(xs).size === 1 ? xs[0] : null)
   : (() => { must(rule === "majority", "aggregation rule"); const top = xs.toSorted((a, b) => xs.filter((x) => x === b).length - xs.filter((x) => x === a).length)[0];
     return xs.filter((x) => x === top).length * 2 > xs.length ? top : null; })();
@@ -178,7 +190,10 @@ function readTranscript(raw) {
 // One request at a time per RPC across every reader in this process, at most 10 a second: sepolia.base.org answers 429
 // above 25 a second from one IP, and other processes on the IP (a test run's CLI children, other verifiers) share that.
 const queue = new Map();
-export function chainReader(rpcs) {
+// An added RPC's error is collected in `errors` for the report; the built-in RPCs alone decide a read, and an added
+// RPC that answers must answer as they do. "latest" is the newest block every built-in RPC has.
+export function chainReader(builtins, added = []) {
+  const errors = [];
   const send = async (rpc, method, params) => {
     const res = await reach(rpc, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
@@ -194,16 +209,18 @@ export function chainReader(rpcs) {
     return p;
   };
   const req = async (method, params, pick = (x) => typeof x === "string" ? x.toLowerCase() : x) => {
-    const rs = await Promise.all(rpcs.map(async (u) => JSON.stringify(pick(await one(u, method, params)))));
-    must(rs.every((x) => x === rs[0]), `RPCs disagree on ${method} ${JSON.stringify(params)}: ${rpcs.map((u, i) => `${u} ${rs[i]}`).join("; ")}`);
-    return JSON.parse(rs[0]);
+    const rs = await Promise.all(rpcs.map(async (u, i) => {
+      try { return JSON.stringify(pick(await one(u, method, params))); }
+      catch (e) { if (i < builtins.length || !(e instanceof Unchecked)) throw e; errors.push(e.message); return null; } }));
+    const got = rs.filter((x) => x !== null);
+    must(got.every((x) => x === got[0]), `RPCs disagree on ${method} ${JSON.stringify(params)}: ${rpcs.map((u, i) => `${u} ${rs[i] ?? "error"}`).join("; ")}`);
+    return JSON.parse(got[0]);
   };
-  const at = (n) => "0x" + n.toString(16);
-  return { rpcs, req, call: async (to, data, n) => unhex((await req("eth_call", [{ to, data }, at(n)])).slice(2)),
+  const at = (n) => "0x" + n.toString(16), rpcs = [...builtins, ...added];
+  return { rpcs, errors, req, call: async (to, data, n) => unhex((await req("eth_call", [{ to, data }, at(n)])).slice(2)),
     block: (n) => req("eth_getBlockByNumber", [at(n), false], (b) => b && { hash: b.hash, timestamp: b.timestamp }),
     storage: async (to, slot, n) => BigInt(await req("eth_getStorageAt", [to, slot, at(n)])),
-    // The newest block every RPC has, so "latest" reads are of one block.
-    latest: async () => Math.min(...await Promise.all(rpcs.map(async (u) => Number(await one(u, "eth_blockNumber", []))))) };
+    latest: async () => Math.min(...await Promise.all(builtins.map(async (u) => Number(await one(u, "eth_blockNumber", []))))) };
 }
 const word = (b, k = 0) => b.subarray(32 * k, 32 * k + 32), int = (b) => BigInt("0x" + (hex(b) || "0"));
 const addr = (b) => "0x" + hex(b.slice(12, 32));
@@ -225,13 +242,14 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
   const transcripts = Array.from({ length: runs }, (_, i) => (codex ? readCodexTranscript : readTranscript)(f[`run-${i + 1}-transcript`]));
   const inputPaths = dec.decode(await load("inputs.txt")).trim().split("\n").filter(Boolean).map((p) => p.replace(/^inputs\//, ""));
   const inputFiles = await Promise.all(inputPaths.map(async (p) => [p, await load("inputs/" + p)]));
-  const eb = card.evidence_block, chain = chainReader([...RPCS, ...rpcs]), E = eb.number;
+  const eb = card.evidence_block, chain = chainReader(RPCS, rpcs), E = eb.number;
   // A layer that reads values an earlier layer (in `after`) could not read is unchecked too.
   const layers = [], step = async (layer, what, fn, after = []) => {
-    const values = [], skip = after.find((d) => layers.find((l) => l.layer === d).ok === "unchecked");
+    const values = [], skip = after.find((d) => layers.find((l) => l.layer === d).ok === "unchecked"), seen = chain.errors.length;
     if (skip) return layers.push({ layer, what, ok: "unchecked", values, error: `needs ${skip}, which could not be checked` });
-    try { const ok = await fn((k, v, href) => values.push([k, String(v), href])); layers.push({ layer, what, ok: ok === null ? null : true, values }); }
-    catch (e) { layers.push({ layer, what, ok: e instanceof Unchecked ? "unchecked" : false, values, error: String(e.message || e) }); }
+    const added = () => chain.errors.slice(seen).forEach((e) => values.push(["Added RPC error (the built-in RPCs decide this layer)", e]));
+    try { const ok = await fn((k, v, href) => values.push([k, String(v), href])); added(); layers.push({ layer, what, ok: ok === null ? null : true, values }); }
+    catch (e) { added(); layers.push({ layer, what, ok: e instanceof Unchecked ? "unchecked" : false, values, error: String(e.message || e) }); }
   };
   const ctx = { keyId: hex(a.key_id) };
 
@@ -252,7 +270,7 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
     ctx.buildId = hex(await chain.call(ctx.cds, "0xb7b014b6", E));
     ctx.latest = await chain.latest();
     ctx.buildIdLatest = hex(await chain.call(ctx.cds, "0xb7b014b6", ctx.latest));
-    v("Approved build id", `${ctx.buildId} at block ${eb.number}; ${ctx.buildIdLatest === ctx.buildId ? "the same" : ctx.buildIdLatest} at block ${ctx.latest}, the latest all RPCs have`);
+    v("Approved build id", `${ctx.buildId} at block ${eb.number}; ${ctx.buildIdLatest === ctx.buildId ? "the same" : ctx.buildIdLatest} at block ${ctx.latest}, the latest the built-in RPCs have`);
     must(card.chain.id === CHAIN.id && card.chain.attest.toLowerCase() === CHAIN.attest.toLowerCase()
       && card.chain.canary.toLowerCase() === CHAIN.canary.toLowerCase(), `card names chain ${card.chain.id}, attest ${card.chain.attest}, canary ${card.chain.canary}; this verifier pins ${CHAIN.id}, ${CHAIN.attest}, ${CHAIN.canary}`);
     must(b.hash === eb.hash, `block ${eb.number} on chain is ${b.hash}, card says ${eb.hash}`);
@@ -269,9 +287,10 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
   });
 
   const src = card.source;
-  ctx.inputs = inputPaths.map((p) => ({ path: p, bundled: "inputs/" + p, href: src.commit ? `https://github.com/${src.repo}/blob/${src.commit}/${p}` : null }));
+  ctx.inputs = await Promise.all(inputFiles.map(async ([p, b]) => ({ path: p, bundled: "inputs/" + p, sha256: hex(await sha256(b)),
+    href: src.commit ? `https://github.com/${src.repo}/blob/${src.commit}/${p}` : null })));
   if (view) await step("Recording", `The view's inputs are files of the recording whose C the record card in record/ attests: that card verifies, the request names its attestation's sha256 and its C, and find.py in the guest checked the staged files against the recording's index`, async (v) => {
-    const rec = await verifyCard((n) => load(`record/${n}`), { rpcs });
+    const rec = ctx.record = await verifyCard((n) => load(`record/${n}`), { rpcs });
     const failed = rec.layers.filter((l) => l.ok === false).map((l) => l.layer);
     v("Record card", rec.head);
     must(!failed.length, `the record card fails ${failed.join(", ")}`);
@@ -286,28 +305,32 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
     must(rec.request.bound_block.number <= request.bound_block.number, "the view's bound block precedes the record's");
     v("Viewed", `after block ${request.bound_block.number}`);
     v("Staged files and line ranges the view saw", verdict.staged.join(", "));
+    v("Origins of the staged pages", stagedPages(verdict.staged).map((p) => { const s = rec.verdict.recording.snapshots[Number(p) - 1];
+      return `${p}: ${s ? `${s.origin}, snapped at ${s.time} (guest clock)` : "no such snapshot"}`; }).join("; ") || "no page staged");
     if (!findpy.lines) return v("request.inputs_sha256", `${request.inputs_sha256}: tree_digest of the recording's index and the staged files, which are not in the card`);
     // The inputs were the index (whose sha256 is C), files/ staged whole and lines/: each staged range of a page's text
     // with its salts, and the page's lines.json, which find.py found in the index.
-    const { digest } = await treeDigest(inputFiles, [["index", request.recording.C]]);
-    v("request.inputs_sha256", `${request.inputs_sha256}; tree_digest of the index (C) and the card's ${inputFiles.length} staged input files: ${digest}`);
-    must(digest === request.inputs_sha256, "the card's staged files are not the view's inputs");
     const pages = {};
     for (const [p, b] of inputFiles) {
       const m = p.match(/^lines\/(\d+)\/text\.txt:(\d+)-(\d+)$/);
       if (!m) continue;
       const hashes = JSON.parse(dec.decode(inputFiles.find(([q]) => q === `lines/${m[1]}/lines.json`)[1])), x = JSON.parse(dec.decode(b)), a = Number(m[2]);
+      must(x.lines.length === Number(m[3]) - a + 1 && x.salts.length === x.lines.length, `${p} does not hold one line and one salt per line of its range`);
+      // The bridge's salts are 16 bytes; a longer one could carry the start of its line, and the card would show the rest.
+      x.salts.forEach((s, i) => must(typeof s === "string" && /^[0-9a-f]{32}$/.test(s), `${m[1]}/text.txt line ${a + i}: its salt is not 16 bytes of hex, as the bridge makes it`));
       for (const [i, line] of x.lines.entries()) must(hex(await sha256(cat(unhex(x.salts[i]), enc.encode(line)))) === hashes[a - 1 + i], `${m[1]}/text.txt line ${a + i} does not hash to its entry in lines.json`);
       (pages[m[1]] ??= { total: hashes.length, ranges: [], n: 0 }).ranges.push(`${m[2]}-${m[3]}`);
       pages[m[1]].n += x.lines.length;
     }
+    const { digest } = await treeDigest(inputFiles, [["index", request.recording.C]]);
+    v("request.inputs_sha256", `${request.inputs_sha256}; tree_digest of the index (C) and the card's ${inputFiles.length} staged input files: ${digest}`);
+    must(digest === request.inputs_sha256, "the card's staged files are not the view's inputs");
     for (const [page, { total, ranges, n }] of Object.entries(pages)) v(`Staged lines of ${page}/text.txt`, `lines ${ranges.join(", ")} of ${total}, each hashing with its salt to its entry in ${page}/lines.json. ` +
       (n < total ? `The page's other ${total - n} of its ${total} lines are not in the card; lines.json holds only a salted hash of each.` : "These are all of the page's lines."));
   });
   else await step("Inputs", "The bundled input files hash to request.inputs_sha256 exactly as find.py tree_digest does" +
     (src.commit ? `, each equals the file at ${src.repo} commit ${src.commit.slice(0, 7)}, and that commit is on the repo's branch ${src.branch}` : ""), async (v) => {
-    const { digest, rows } = await treeDigest(inputFiles);
-    rows.forEach(([p, h]) => { ctx.inputs.find((x) => x.path === p).sha256 = h; });
+    const { digest } = await treeDigest(inputFiles);
     v("Files", inputFiles.length);
     v("tree_digest", digest);
     v("request.inputs_sha256", request.inputs_sha256);
@@ -329,11 +352,16 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
     v("Source", `${src.repo} at ${src.commit}, on branch ${src.branch} (${cmp.status})`, `https://github.com/${src.repo}/tree/${src.commit}`);
   });
 
-  const model = request.agent.model;
+  const model = request.agent.model, settings = (v) => {
+    const want = SETTINGS[codex ? "codex" : "claude"];
+    v("Settings", JSON.stringify(request.agent.settings));
+    must(canonical(request.agent.settings) === canonical(want), `agent.settings ${JSON.stringify(request.agent.settings)}; a turn takes only ${JSON.stringify(want)}`);
+  };
   ctx.runs = transcripts.map((t, i) => codex ? { n: i + 1, cli: "Codex", calls: t.calls, version: request.agent.cli_version, reroutes: t.reroutes, models: [], thinking: [] }
     : { n: i + 1, cli: "Claude Code", calls: t.calls, turns: t.result.num_turns, version: t.init[0]?.claude_code_version,
       models: [...new Set(t.turns.map((e) => e.message.model))], thinking: t.thinking });
   if (record) await step("Recording", "The record turn's verdict gives C (the recording's tree_digest), the sha256 of recording-enc and each snapshot's time and origin; find.py checked the run was the pinned model using only allowed tools, and sealed its transcript in the recording", async (v) => {
+    settings(v);
     const rec = verdict.recording;
     must(verdict.answer === null && /^[0-9a-f]{64}$/.test(rec.C) && /^[0-9a-f]{64}$/.test(rec.sha256), "verdict is not a record turn's");
     must(eq(verdict.observed_models, [model]), "verdict's observed models are not the pinned model");
@@ -345,9 +373,12 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
     v("Run", `${verdict.num_turns} turns, ${verdict.observed_models.join(", ")}; the transcript is in the recording`);
   });
   else if (codex) await step("Runs", "Each transcript is a completed `codex exec --json` run whose last message, read as that find.py reads it, is the verdict's run answer; the dashcam chain hashes to its head, and every model call in it asked for the pinned model and was served it, unless the request counts reroutes; the verdict follows the aggregation rule", async (v) => {
+    settings(v);
     must(verdict.run_answers.length === request.runs, `verdict has ${verdict.run_answers.length} run answers, request asks for ${request.runs}`);
     transcripts.forEach((t, i) => {
       const r = ctx.runs[i];
+      const bad = t.calls.find((c) => !allowedCall(CODEX_TOOLS, c));
+      must(!bad, `run ${i + 1}: ${bad?.name} ${bad?.args} is outside ${CODEX_TOOLS.join(", ")}`);
       must(t.completed, `run ${i + 1}: the Codex turn did not complete`);
       must(t.answer !== undefined, `run ${i + 1}: Codex gave no answer`);
       Object.assign(r, admitVerdict(t.answer, findpy, request.answers, inputFiles, view && verdict.staged));
@@ -356,6 +387,12 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
     });
     const calls = await modelCalls(f["dashcam-chain"], dec.decode(f["dashcam-head"]).trim()), served = (c) => [c.openai_model, ...c.event_openai_model].filter(Boolean);
     must(calls.length, "no model call went through the sentinel");
+    ctx.calls = calls.length;
+    // The sentinel logs every call; only Responses calls carry a model, so a POST anywhere else could be one unread.
+    const other = dec.decode(f["dashcam-chain"]).trim().split("\n").map((l) => JSON.parse(l))
+      .filter((e) => e.src === "sentinel" && e.kind === "request" && !(e.meta.path ?? "").endsWith("/responses"));
+    if (other.length) v("Other calls through the sentinel", other.map((e) => `${e.meta.method} ${e.meta.path}`).join("; "));
+    must(other.every((e) => e.meta.method === "GET"), "the sentinel carried a POST that is not a Responses call, whose model this verifier cannot read");
     calls.forEach((c, i) => v(`Call ${i + 1}`, `requested ${c.requested_model}; served response.model ${c.response_model ?? "none"}, openai-model ${served(c).join(", ") || "none"}; HTTP ${c.status}`));
     must(calls.every((c) => c.requested_model === model), "Codex requested a model other than the pin");
     const mismatches = calls.filter((c) => c.response_model !== model || served(c).some((m) => m !== model)).length;
@@ -368,6 +405,7 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
     v("Verdict", `${verdict.answer} (${request.aggregate} over ${verdict.run_answers.join(", ")})`);
   });
   else await step("Runs", "Each transcript is a successful Claude Code run of the pinned model and version whose every tool call the request allows; its final answer, read as that find.py reads it, is the verdict's run answer; the verdict follows the aggregation rule", async (v) => {
+    settings(v);
     must(verdict.run_answers.length === request.runs, `verdict has ${verdict.run_answers.length} run answers, request asks for ${request.runs}`);
     transcripts.forEach((t, i) => {
       const r = ctx.runs[i];
@@ -439,7 +477,7 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
 
   await step("Canary", "What the Canary contract stakes on this build and image, and whether it has burned them, at the latest block", async (v) => {
     const L = ctx.latest ?? await chain.latest();
-    v("Read at", `block ${L}, the latest all RPCs have`);
+    v("Read at", `block ${L}, the latest the built-in RPCs have`);
     const n = Number(await chain.storage(CHAIN.canary, "0x0", L));
     const entries = await Promise.all(Array.from({ length: n }, async (_, i) => { const b = await chain.call(CHAIN.canary, "0xb30906d4" + i.toString(16).padStart(64, "0"), L);
       return { id: i, kind: CANARY_KINDS[Number(int(word(b, 0)))], build: hex(word(b, 1)), image: hex(word(b, 2)), manifest: hex(word(b, 3)),
@@ -456,10 +494,18 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
   }, ["Trust roots"]);
 
   // A misspelt or unknown field fails, so an expectation cannot pass unread.
-  if (expect) await step("Expectations", "The card is what the relying party expects (--expect): each given field equals the card's, and the request's bound block is at least bound_block_min", async (v) => {
-    const got = { prompt: request.prompt, answers: request.answers, answer: verdict.answer, manifest: card.pins.manifest,
-      bound_block_min: request.bound_block?.number, record_C: request.recording?.C ?? verdict.recording?.C };
-    const bad = Object.entries(expect).filter(([k, w]) => !(k in got) || (k === "bound_block_min" ? !(got[k] >= w) : canonical(got[k]) !== canonical(w)));
+  // bound_block_min is the card's own request's block; record_bound_block_min is the block the pages were recorded after
+  // (a view's record, or a record card's own), and a view's expectation that gives the first must give the second. origin
+  // is one origin every staged page (or snapshot) has, or the list of them in order.
+  if (expect) await step("Expectations", "The card is what the relying party expects (--expect): each given field equals the card's, every staged page (or snapshot) has the expected origin, and the bound blocks are at least bound_block_min and record_bound_block_min", async (v) => {
+    const recorded = view ? ctx.record : record ? { request, verdict } : undefined;
+    const got = { prompt: request.prompt, answers: request.answers, answer: verdict.answer, manifest: card.pins.manifest, runs: request.runs,
+      aggregate: request.aggregate, model, tools: request.agent.tools, staged: verdict.staged, reroutes: verdict.reroutes, mismatches: verdict.mismatches,
+      bound_block_min: request.bound_block?.number, record_bound_block_min: recorded?.request.bound_block?.number, record_C: request.recording?.C ?? verdict.recording?.C,
+      origin: view ? stagedPages(verdict.staged).map((p) => recorded?.verdict.recording.snapshots[Number(p) - 1]?.origin) : recorded?.verdict.recording.snapshots.map((s) => s.origin) };
+    must(!view || !("bound_block_min" in expect) || "record_bound_block_min" in expect, "a view's bound_block_min is the view's own request; give record_bound_block_min, the block its pages were recorded after");
+    const bad = Object.entries(expect).filter(([k, w]) => !(k in got) || (k.endsWith("block_min") ? !(got[k] >= w)
+      : k === "origin" && typeof w === "string" ? !(got.origin?.length && got.origin.every((o) => o === w)) : canonical(got[k]) !== canonical(w)));
     for (const [k, w] of Object.entries(expect)) v(k, `expected ${JSON.stringify(w)}; the card has ${k in got ? JSON.stringify(got[k]) : "no such field"}`);
     must(!bad.length, `the card differs from the expectation in ${bad.map(([k]) => k).join(", ")}`);
   });
@@ -468,6 +514,7 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
   const r = { card, request, verdict, manifest, compose, layers, prompt, inputs: ctx.inputs, runs: ctx.runs, rpcs: chain.rpcs, block: { ...eb, time: ctx.blockTime } };
   r.claim = claim(r);
   r.head = record ? `${model} recorded ${verdict.recording.snapshots.length} pages into recording ${verdict.recording.C.slice(0, 12)}…`
+    : codex && request.agent.count_reroutes ? `${verdict.mismatches} of ${ctx.calls ?? "an unknown number of"} model calls rerouted from ${model} over ${request.runs} Codex runs, which answered "${verdict.answer}"`
     : `${model} answered "${verdict.answer}" in ${verdict.run_answers.filter((x) => x === verdict.answer).length} of ${request.runs} runs` + (view ? ` over recording ${request.recording.C.slice(0, 12)}…` : "");
   r.trusted = trusted(r, ctx);
   r.unchecked = unchecked(r, ctx);
@@ -487,7 +534,7 @@ function claim({ request: q, verdict: d, inputs }) {
   if ("record" in q) return `${g.model} in Claude Code ${g.cli_version} (tools ${g.tools.join(", ")}; at most ${g.max_turns} turns and ${g.wall_seconds} s) ` +
     `was given the brief below with a browser holding a tab that the Mac gave the browser service alone as a private input (not in the card), once. ` +
     `It snapped ${d.recording.snapshots.length} pages; the browser service sealed them with the transcript into recording ${d.recording.C}, encrypted to ${q.record.recipient}.`;
-  const on = "recording" in q ? `in a directory holding the files ${d.staged.join(", ")} of recording ${q.recording.C} (not in the card)` : typeof q.tab === "string" ? `with a browser holding the tab in ${q.tab}`
+  const on = "recording" in q ? `in a directory holding the files ${d.staged.join(", ")} of recording ${q.recording.C} (${inputs.length ? "in the card" : "not in the card"})` : typeof q.tab === "string" ? `with a browser holding the tab in ${q.tab}`
     : q.tab ? "with a browser holding a tab that the Mac gave the browser service alone as a private input (not in the card)" : `in a directory holding the ${inputs.length} input files listed below`;
   return `${g.model} in Claude Code ${g.cli_version} (tools ${g.tools.join(", ")}; at most ${g.max_turns} turns and ${g.wall_seconds} s per run) ` +
     `was given the prompt below ${on}, ${q.runs} times. The allowed answers were ${q.answers.map((x) => `"${x}"`).join(", ")}. ` +
@@ -518,7 +565,7 @@ function trusted({ card, request, compose, prompt, block, rpcs }, ctx) {
     { text: `The CDRegistry owner ${ctx.owner ?? "(not read)"}, one account. It alone calls setBuild, which chooses the approved runner build. This verifier reads the registry at block ${block.number}, so a later setBuild does not change this result; ${ctx.buildIdLatest === undefined ? "the approved build at the latest block was not read" : `at the latest block the approved build is ${ctx.buildIdLatest === ctx.buildId ? "still the same" : "different"}`}.`, href: `${CHAIN.explorer}/address/${ctx.owner}` },
     { text: `The runner build, CDHash ${card.pins.runner_cdhash}. What the Mac app does (boot only the measured image, sign only guest Attest statements) follows from its source, rebuilt with the steps in runner-vm/README.md. CDRegistry.registerBuild admits any re-signed copy with the same code under the approved build.`, href: blob("main", "runner-vm/README.md") + "#reproducing-a-published-build" },
     { text: `The base image ${card.pins.os_image}. base-vm/browser-sandbox-v1/image.sha256 recorded it at commit ad7c7c9, where the image-repro workflow derived it from source (run 41814071412); main records a later image now.`, href: `${REPO}/actions/runs/41814071412` },
-    { text: `The guest's container images: ${images.map(imageRef).join("; ")}. The agent image is built FROM parent sha256:dedc0825… (Claude Code 2.1.187, /usr/local/bin/claude sha256 b49be8a5…), whose own build is not public; its layers and history are in the pulled image, and agent-turns has pinned it since commit 3760c56. The find.py in each published agent image is byte-identical to the one at the commit that pinned its workload (docs/agent-image-provenance.md). The prompt suffix shown is find.py's text at ${prompt.commit.slice(0, 7)}, the commit that pinned this workload.`, href: AGENT_DOCKERFILE },
+    { text: `The guest's container images: ${images.map(imageRef).join("; ")}. The agent image is built FROM parent sha256:dedc0825… (Claude Code 2.1.187, /usr/local/bin/claude sha256 b49be8a5…), whose own build is not public; its layers and history are in the pulled image, and agent-turns has pinned it since commit 3760c56. The find.py in each published agent image is byte-identical to the one at the commit this verifier names for its workload (docs/agent-image-provenance.md). The prompt suffix shown is find.py's text at ${prompt.commit.slice(0, 7)}, that commit.`, href: AGENT_DOCKERFILE },
     ...("record" in request ? [{ text: "The browser service's bridge (bridge.py in the browser image the manifest names). It writes each snapshot, computes C and encrypts the recording to the request's recipient; find.py takes C and the snapshot list from it." }] : []),
     request.agent.cli === "codex" ? { text: "OpenAI's chatgpt.com Responses API for the served model. Each call's requested model, response.model and openai-model headers in the dashcam chain are what chatgpt.com sent the sentinel service; OpenAI signs nothing here." }
       : { text: "Anthropic's API for the model name. The model in the transcripts is what the API reported to Claude Code through the sentinel service; Anthropic signs nothing here." },
@@ -557,7 +604,7 @@ export function text(r) {
     for (const [k, v, href] of l.values) out.push(`    ${k}: ${v}${href ? `  <${href}>` : ""}`);
     if (l.error) out.push(`    error: ${l.error}`);
   }
-  out.push("", "Inputs:", ...r.inputs.map((x) => `    ${x.sha256 ?? "?"}  ${x.path}${x.href ? `  <${x.href}>` : ""}`));
+  out.push("", "Inputs:", ...r.inputs.map((x) => `    ${x.sha256}  ${x.path}${x.href ? `  <${x.href}>` : ""}`));
   out.push("", "Runs:");
   for (const run of r.runs) {
     out.push(run.cli === "Codex" ? `    Run ${run.n}: Codex ${run.version}, ${run.calls.length} tool calls${run.reroutes.map((x) => "; " + x).join("")}`
@@ -574,7 +621,7 @@ export function text(r) {
 export function headline(r) {
   const at = (s) => r.layers.filter((l) => status(l) === s).map((l) => l.layer).join(", ");
   return r.result === "fail" ? `FAILED at ${at("fail")}` + (r.counts.unchecked ? `; could not check ${at("unchecked")}` : "")
-    : r.result === "unchecked" ? `NOT VERIFIED: nothing failed, but ${at("unchecked")} could not be checked` : `VERIFIED: all ${r.counts.passed} checks passed`;
+    : r.result === "unchecked" ? `NOT VERIFIED: ${at("unchecked")} could not be checked` : `VERIFIED: all ${r.counts.passed} checks passed`;
 }
 
 // The result for a relying party's program (--json).

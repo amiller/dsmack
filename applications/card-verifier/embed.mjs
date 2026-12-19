@@ -17,7 +17,7 @@ customElements.define("dsmack-card", class extends HTMLElement {
       const r = await verifyCard(async (n) => { if (!files.has(n)) throw Error(`the bundle has no ${n}`); return files.get(n); },
         { expect: expect ? JSON.parse(expect) : undefined });
       this.dataset.result = r.result;
-      a.textContent = `${headline(r)} · ${r.head}`;
+      a.textContent = `${headline(r)} · “${r.request.prompt}” · ${r.head}`;
     } catch (e) {
       this.dataset.result = "error";
       a.textContent = `Could not check: ${e.message}`;

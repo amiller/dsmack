@@ -314,9 +314,15 @@ Every question, record or view run ends by writing `OUT/card/`, the card the ver
 with the maker's source link and note, and `--tar` also writes the bundle `OUT/card.tar`. The pins are the skill's
 runner and base image and the run's manifest, and the evidence block is the newest block both of the verifier's RPCs
 have. A view's card holds its record's in `record/`. `leak CARD --against RECORD_OUT` decrypts the recording in
-memory and searches every file of a view's card (directory or bundle) for each recorded page line of 8 or more
-characters that the view did not stage as a line range, and for each page's URL; it prints the file, offset and page
-line of each hit, never the text, and exits 1 on a hit.
+memory and searches every text file of a view's card (directory or bundle) for each recorded page line of 3 or more
+characters that the view did not stage, and for each page's URL, also through whitespace, Unicode normal form, JSON
+escapes, HTML entities and %-escapes (a line under 8 characters only as a whole word); it prints the file, offset and
+page line of each hit, never the text, lists the files it did not scan (binary evidence, images), and exits 1 on a
+hit. `card` runs it on each view card it writes.
+
+`find.py` takes only the agent settings `{"disableAllHooks": true}` (Claude Code) and `{"web_search": "disabled"}`
+(Codex, whose sentinel provider config is applied after them), and only 16-byte salts for staged lines. Of the
+pinned workloads only the view workload d9028a09 has this `find.py`; the verifier checks both on every card.
 
 `studio DIR [--port N]` serves the same steps as a page on 127.0.0.1, at a URL with a random token that it prints. It
 lists the record turns' OUT dirs under DIR with each record card's verifier result and their views. Opening a
@@ -333,7 +339,8 @@ the text files (`--stage '*/text.txt,*/page.json'`) when the screenshots do not 
 Build both workloads from the browser build above with `$M workload --agent claude --image image-b --base base-8783a3be --record
 --browser <work>/browser/image --wg-endpoint 146.70.202.18:51820 --out workload-r` and `$M workload --agent claude --image image-b
 --base base-8783a3be --question-runs 3 --out workload-v`, installed in `~/dsmack-agent-record-lines-20261218` and
-`~/dsmack-agent-view-lines-20261219` with `runner` linked as above (the first line-range view workload stays in
+`~/dsmack-agent-view-salt-20261219` with `runner` linked as above (the view before 16-byte salts and fixed settings
+stays in `~/dsmack-agent-view-lines-20261219`, the first line-range view workload in
 `~/dsmack-agent-view-lines-20261218`, and the whole-file workloads before line ranges in
 `~/dsmack-agent-record-20261218` and `~/dsmack-agent-view-20261218`, for their cards). A view may cite a page staged
 as `text.txt:A-B` either as that file, at its own line numbers, or as `text.txt` at a page line inside a staged range.

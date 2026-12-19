@@ -19,12 +19,16 @@ what the verification trusts and what it does not establish. It has no imports o
 Each layer passes, fails, states a fact, or is unchecked: a read it needs could not be made (a network error,
 a timeout, GitHub's rate limit of 60 anonymous API calls an hour, or an RPC error, such as from an RPC that has
 pruned the evidence block's state). The exit code is 0 when every check passes, 1 when any fails, and 2 when none
-fails but some layer is unchecked. RPCs that answer differently fail the layer.
+fails but some layer is unchecked; the headline then names the layers not checked. RPCs that answer differently fail
+the layer.
 
 `--json` prints the result for a program: `result` (pass, fail or unchecked), the layers, `claim`, `trusted`,
 `not_checked`, and the card's `verdict` and `request`. `--expect` takes a JSON object with any of `prompt`,
-`answers`, `answer`, `manifest`, `bound_block_min` and `record_C`, and adds an Expectations layer that fails if
-any differs from the card (or the request's bound block is below `bound_block_min`, or a field is unknown).
+`answers`, `answer`, `manifest`, `model`, `tools`, `runs`, `aggregate`, `staged` (a view's exact files and ranges),
+`reroutes` and `mismatches` (a Codex card's counts), `record_C`, `origin` (every staged page's, or a record card's every
+snapshot's), `bound_block_min` (the card's own request's block) and `record_bound_block_min` (the block the pages were
+recorded after), and adds an Expectations layer that fails if any differs from the card, a block is below its minimum,
+or a field is unknown. A view's expectation that gives `bound_block_min` must also give `record_bound_block_min`.
 In a browser or node, `verifyCard(load, { rpcs, expect })` from `verify.mjs` returns the same, with `load(name)`
 returning a card file's bytes.
 
@@ -40,8 +44,9 @@ The page also builds a tar (card, evidence, report, inputs, verifier source) wit
 own agent from the trusted and unchecked lists.
 
 Every chain read goes to each built-in RPC (`RPCS` in `verify.mjs`: sepolia.base.org, run by Coinbase, and
-base-sepolia.rpc.sentio.xyz, run by Sentio; both serve eth_call back to the registry's deployment) and to any added one, and the answers must be identical. `latest` reads use the
-newest block all of them have.
+base-sepolia.rpc.sentio.xyz, run by Sentio; both serve eth_call back to the registry's deployment) and to any added one, and the answers must be identical. An added
+RPC's errors are listed in the layer and do not decide it. `latest` reads use the newest block both built-in RPCs have.
+The page shows a banner when its URL adds RPCs. The site is served with `frame-ancestors 'none'`.
 
 ## A card
 
@@ -70,14 +75,20 @@ The layer checks that they and the row `["index", C]` hash to `request.inputs_sh
 with its salt to its entry in `lines.json`; the page's other lines are in the card only as salted hashes.
 
 A card directory may also hold `expect.json`, the `--expect` a relying party would pass for it; `cards.test.mjs` checks
-that it passes and fails with the prompt, answer or `bound_block_min` changed.
+that it passes and fails with the prompt, answer, `bound_block_min` or `record_bound_block_min` changed.
+
+Every card's `request.agent.settings` must be `{"disableAllHooks": true}` (Claude Code) or `{"web_search":
+"disabled"}` (Codex), and each staged line's salt 16 bytes of hex. The view workload d9028a09 (find.py at 1e5ba8c)
+also enforces both in the guest; the earlier workloads do not, and the verifier holds their cards to them.
 
 A Codex card (`request.agent.cli` is `codex`) adds `dashcam-chain` and `dashcam-head`. Its transcripts are
 `codex exec --json` output, and its **Runs** layer checks that the chain hashes to the head `report_data` binds,
 then lists each model call's requested model, `response.model`, `openai-model` headers and status. A call served
 another model fails the layer unless `request.agent.count_reroutes` is set, in which case the verdict's `reroutes`
 and `mismatches` must equal the counts in the transcripts and the chain. The chain holds only those model fields;
-the sentinel does not record the account's headers, prompts or output.
+the sentinel does not record the account's headers, prompts or output. A POST through the sentinel to a path other than
+Responses fails the layer, since its model is not read; a run's items other than commands and a plan (a web search, a
+file change, an MCP call) fail it too. With `count_reroutes` the card's headline is the number of rerouted calls.
 
 ## The layers
 

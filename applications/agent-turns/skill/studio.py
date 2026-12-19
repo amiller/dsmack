@@ -58,7 +58,7 @@ def serve(root, port, recording, view_tree, leak_hits, staged_lines):
         rcard = sub(q['record'], 'card')
         held = {'record/' + str(p.relative_to(rcard)): p.read_bytes() for p in sorted(rcard.rglob('*')) if p.is_file()}
         _, files = recording(sub(q['record']))
-        hits, needles = leak_hits(staged | question | held, files, staged_lines(q['stage']))
+        hits, needles, _ = leak_hits(staged | question | held, files, staged_lines(q['stage'], files))
         return {'disclose': [{'name': n, 'bytes': len(b), 'text': None if n.endswith('.jpg') else b.decode()} for n, b in staged.items()],
                 'hits': [{'file': f, 'offset': o, 'times': t, 'label': l} for f, o, t, l in hits], 'needles': needles}
 

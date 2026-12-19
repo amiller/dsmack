@@ -11,6 +11,7 @@ turn.from_guest_attest checks that here. No operator host or coordinator takes p
 import argparse
 import functools
 from fnmatch import fnmatch
+import html
 import io
 import json
 import os
@@ -21,6 +22,8 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import unicodedata
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -50,7 +53,8 @@ CHAIN = {'id': 84532, 'attest': '0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e', 'c
 # sha256:74bbde3c…, whose bridge seals each page's lines.json and salts.json. The record and view workloads before line
 # ranges (agent image sha256:ada98efe…, browser sha256:e68aaf48…) stay for the cards made on them. The view is on agent
 # image sha256:9b4378dc…, whose find.py also admits a citation of text.txt at a line inside a staged range; the first
-# line-range view workload (agent image sha256:5753555b…) stays as 'view-lines-1218'.
+# line-range view workload (agent image sha256:5753555b…) stays as 'view-lines-1218'. The view is now on agent image
+# sha256:a762066d… (find.py at 1e5ba8c: 16-byte salts, fixed settings); the one before it (9b4378dc…) stays as 'view-lines-1219'.
 # 'codex' (mac.py workload --agent codex) is on sha256:3806b3ea…, the image with codex-cli.
 WORKLOADS = {None: ('dsmack-agent-edit-20261219', 'bad6379a1c9769bf23033d1db4bbbb02c8312f1a9b471e99789909578e7fb568',
                     'c29286a387d3a568f5c4d0475a323bf50ba91392b33d2c7c0257faca0a285841'),
@@ -60,8 +64,10 @@ WORKLOADS = {None: ('dsmack-agent-edit-20261219', 'bad6379a1c9769bf23033d1db4bbb
                          '5c3ee236e459067199246d4344c7ae3346376d8713f3cb7c7acebde73e57701a'),
              'record': ('dsmack-agent-record-lines-20261218', '5fa402db049230e035871a5e1ae4d6c10fd5896778bfcbf211dc30bef195fb6f',
                         'eac96346a4f78d20b5084a2e8ad574bd8a57c6bb98fb7eff3e8621058829fe3d'),
-             'view': ('dsmack-agent-view-lines-20261219', '24f776cd6882f4310f4f335bbc0ca0c288378a4a6945c9c0d0cbaf420ed74db8',
-                      '38f7f7c6b73d06d37fa67023e15bb5cb40dd23eccde652a63a2f8e1b1aa05e4c'),
+             'view': ('dsmack-agent-view-salt-20261219', 'd9028a093072ecc4e010172d36104ff0d01e42a578fe83426e2e16ff204e01f8',
+                      '8dff3927d8f62b2a071ec2f05c8c0f74057a3c3695d7ea4fdb819045ecd16b22'),
+             'view-lines-1219': ('dsmack-agent-view-lines-20261219', '24f776cd6882f4310f4f335bbc0ca0c288378a4a6945c9c0d0cbaf420ed74db8',
+                                 '38f7f7c6b73d06d37fa67023e15bb5cb40dd23eccde652a63a2f8e1b1aa05e4c'),
              'view-lines-1218': ('dsmack-agent-view-lines-20261218', 'ab8e877f0124ea1edb3048c358820fb39106b4c4eb6bfed6e0955b3c5efc3f4d',
                                  '9ed5a75a85c529d2318884efe928dcfee11e4c878c9c40b77fe88643d876fc27'),
              'record-whole': ('dsmack-agent-record-20261218', 'da002885d458ed1616ea7d3ac18b191fc6c7839531e35601ccd058fed1a41428',
@@ -296,48 +302,93 @@ def recording(record):
     return c, files
 
 
+# Card files that carry no page text (the attestation and launch evidence are binary, the manifest is the workload's),
+# and images, which leak_hits does not read.
+UNSCANNED = ('attestation', 'launch-assertion.cbor', 'launch-client-data.bin', 'compose-manifest.bin')
+IMAGES = ('.jpg', '.png')
+ESCAPES = {'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t'}
+
+
+def plain(text):
+    """text in NFC with each run of whitespace as one space."""
+    return ' '.join(unicodedata.normalize('NFC', text).split())
+
+
+def decodings(body):
+    """body as plain text, then with its JSON escapes (\\uXXXX in either case), HTML entities and %-escapes decoded,
+    and so on until decoding changes nothing."""
+    text, out = body.decode(errors='replace'), []
+    while plain(text) not in out:
+        out.append(plain(text))
+        text = urllib.parse.unquote(html.unescape(re.sub(r'\\(u[0-9a-fA-F]{4}|["\\/bfnrt])',
+                                    lambda m: chr(int(m[1][1:], 16)) if len(m[1]) == 5 else ESCAPES.get(m[1], m[1]), text)))
+    return out
+
+
 def leak_hits(card, files, staged):
-    """Each line of the recording `files` that is not in `staged` ({(page, line number)}) and each page's URL, found in
-    the files of `card` ({name: bytes}) as raw text or JSON-escaped: a list of (card file, first offset, times, label)
-    and the number of needles. A file staged whole counts as not staged line by line."""
+    """Each line of the recording `files` of 3 or more characters that is not in `staged` ({(page, line number)}) and
+    not the text of a staged line, and each page's URL (and, if it has a path, the URL without its scheme), found in a
+    text file of `card` ({name: bytes}) as it is or escaped (decodings). A line under 8 characters matches only between
+    non-word characters. Returns the hits as (card file, first offset in its decoded text, times, label), the number of
+    needles, and the card files not scanned: the binary evidence (UNSCANNED) and images."""
     pages = {n.split('/')[0]: files[n].decode().split('\n') for n in files if n.endswith('/text.txt')}
-    shown = {pages[page][n - 1] for page, n in staged}
-    # Lines under 8 characters ("Ultra", "$", "1") match unrelated bytes everywhere.
-    needles = [(f'{page}/text.txt line {n}', line) for page, lines in sorted(pages.items()) for n, line in enumerate(lines, 1)
-               if len(line.strip()) >= 8 and (page, n) not in staged and line not in shown]
-    needles += [(f'{n.split("/")[0]}/page.json url', json.loads(files[n])['url']) for n in sorted(files) if n.endswith('/page.json')]
+    shown = {plain(pages[page][n - 1]) for page, n in staged}
+    needles = {}
+    for page, lines in sorted(pages.items()):
+        for n, line in enumerate(lines, 1):
+            if len(plain(line)) >= 3 and (page, n) not in staged and plain(line) not in shown:
+                needles.setdefault(plain(line), f'{page}/text.txt line {n}')
+    for n in sorted(files):
+        if n.endswith('/page.json'):
+            u = urllib.parse.urlsplit(json.loads(files[n])['url'])
+            for url in [u.geturl()] + ([u.netloc + u.path + ('?' + u.query if u.query else '')] if u.path.strip('/') or u.query else []):
+                needles.setdefault(plain(url), f'{n.split("/")[0]}/page.json url')
+    skipped = sorted(n for n in card if n.split('/')[-1] in UNSCANNED or n.endswith(IMAGES))
     hits = []
     for name, body in card.items():
-        for label, text in needles:
-            forms = {text.encode(), json.dumps(text, ensure_ascii=False)[1:-1].encode(), json.dumps(text)[1:-1].encode()}
-            found = sorted(m.start() for f in forms for m in re.finditer(re.escape(f), body))
+        if name in skipped:
+            continue
+        forms = decodings(body)
+        for text, label in needles.items():
+            pattern = re.compile(re.escape(text) if len(text) >= 8 else rf'(?<!\w){re.escape(text)}(?!\w)')
+            found = max(([m.start() for m in pattern.finditer(f)] for f in forms), key=len)
             if found:
                 hits.append((name, found[0], len(found), label))
-    return hits, len(needles)
+    return hits, len(needles), skipped
 
 
-def staged_lines(patterns):
-    """{(page, line number)} of the line ranges NNN/text.txt:A-B among `patterns`."""
+def staged_lines(patterns, files):
+    """{(page, line number)} of the line ranges NNN/text.txt:A-B among `patterns`, and every line of a page text of the
+    recording `files` that a pattern stages whole."""
     ranges = [re.fullmatch(r'(\d+)/text\.txt:(\d+)-(\d+)', s) for s in patterns]
-    return {(m[1], n) for m in ranges if m for n in range(int(m[2]), int(m[3]) + 1)}
+    whole = [n for n in files if n.endswith('/text.txt') and any(fnmatch(n, p) for p in patterns)]
+    return ({(m[1], n) for m in ranges if m for n in range(int(m[2]), int(m[3]) + 1)}
+            | {(n.split('/')[0], i) for n in whole for i in range(1, files[n].count(b'\n') + 2)})
+
+
+def leak_report(card, record):
+    """Search every file of a view's card ({name: bytes}) for each line of the recording of the record turn in `record`
+    that the view did not stage and for each page's URL (leak_hits). Prints the card file, offset and page line of each
+    hit, never its text, and the files not scanned; returns the number of hits."""
+    c, files = recording(record)
+    find.require(json.loads(card['request.json'])['recording']['C'] == c, 'the card is not a view of this recording')
+    hits, needles, skipped = leak_hits(card, files, staged_lines(json.loads(card['verdict'])['staged'], files))
+    for name, offset, times, label in hits:
+        print(f'{name} offset {offset} ({times} times): {label}')
+    for name in skipped:
+        print(f'{name}: not scanned ({"an image" if name.endswith(IMAGES) else "binary evidence"})')
+    print(f'leak: {len(hits)} hits of {needles} unstaged lines and URLs in {len(card) - len(skipped)} card files', file=sys.stderr)
+    return len(hits)
 
 
 def leak(args):
-    """Search every file of a view's card (a directory or bundle) for each line of the recording's pages that the view
-    did not stage as a line range, and for each page's URL (leak_hits). Prints the card file, first byte offset and page
-    line of each hit, never its text; exits 1 on a hit."""
+    """leak_report on a view's card, a directory or bundle; exits 1 on a hit."""
     if args.card.is_file():
         with tarfile.open(args.card) as t:
             card = {m.name: t.extractfile(m).read() for m in t.getmembers() if m.isfile()}
     else:
         card = {str(p.relative_to(args.card)): p.read_bytes() for p in sorted(args.card.rglob('*')) if p.is_file()}
-    c, files = recording(args.against.resolve())
-    find.require(json.loads(card['request.json'])['recording']['C'] == c, 'the card is not a view of this recording')
-    hits, needles = leak_hits(card, files, staged_lines(json.loads(card['verdict'])['staged']))
-    for name, offset, times, label in hits:
-        print(f'{name} offset {offset} ({times} times): {label}')
-    print(f'{len(hits)} hits of {needles} unstaged lines of 8+ characters and URLs in {len(card)} card files', file=sys.stderr)
-    sys.exit(len(hits) > 0)
+    sys.exit(leak_report(card, args.against.resolve()) > 0)
 
 
 def view_tree(record, patterns):
@@ -404,7 +455,8 @@ def card_files(out, source):
 
 
 def card(args):
-    """Write OUT/card/, and with --tar the bundle OUT/card.tar that the verifier page opens."""
+    """Write OUT/card/, and with --tar the bundle OUT/card.tar that the verifier page opens. For a view, then run
+    leak_report on the bundle's files against OUT/record; returns its number of hits."""
     out = args.out.resolve()
     files = card_files(out, {k: v for k, v in (('made_by', args.made_by), ('note', args.note)) if v})
     if (out/'card').exists():
@@ -412,9 +464,11 @@ def card(args):
     for name, body in files.items():
         (out/'card'/name).parent.mkdir(parents=True, exist_ok=True)
         (out/'card'/name).write_bytes(body)
+    files |= {'BUNDLE_FORMAT': b'dsmack.card-bundle/1\n'}
     if args.tar:
-        (out/'card.tar').write_bytes(tar(files | {'BUNDLE_FORMAT': b'dsmack.card-bundle/1\n'}, format=tarfile.USTAR_FORMAT))
+        (out/'card.tar').write_bytes(tar(files, format=tarfile.USTAR_FORMAT))
     print(out/'card', file=sys.stderr)
+    return leak_report(files, out/'record') if 'recording' in json.loads(files['request.json']) else 0
 
 
 def run(args):
@@ -506,7 +560,7 @@ def main():
     p.add_argument('--made-by', help='a link the card names as the origin of what the agent read (not checked)')
     p.add_argument('--note', help='the card maker\'s note on it (not checked)')
     p.add_argument('--tar', action='store_true', help='also write the card bundle OUT/card.tar')
-    p.set_defaults(func=card)
+    p.set_defaults(func=lambda a: sys.exit(card(a) > 0))
     p = sub.add_parser('leak', help='search a view\'s card for recorded page lines and URLs it did not stage')
     p.add_argument('card', type=Path, metavar='CARD', help='a card directory or bundle')
     p.add_argument('--against', type=Path, required=True, metavar='RECORD_OUT', help='the record turn\'s OUT')

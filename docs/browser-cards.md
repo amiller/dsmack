@@ -57,13 +57,22 @@ In this journey the card's transcripts hold the whole billing page, the chat tit
 
 ## Record once, present later
 
-A recording run browses the session and snapshots each page it visits. The browser side writes the snapshots, not the agent. The recording, including the agent's transcripts, is encrypted to a key on Andrew's laptop. The public record card shows only the list of URLs and times, the recording's hash `C` and the block it was made after.
+A record run browses the session once, following a brief such as "record the billing page and the account settings page". The agent runs `tt snap` on each page; the browser service, not the agent, writes the page's URL, title, time, whole text and a screenshot into storage only it can read. When the run ends, the browser service adds the agent's transcript, computes `C` (the hash of the recording's file list, each file with its sha256) and encrypts the recording to an age key on Andrew's laptop, whose public key the request names. The public record card shows `C`, the sha256 of the ciphertext, and for each page only its origin (such as `https://claude.ai`) and time, plus the block it was made after. Full URLs stay in the recording, because a page URL can carry a bearer token, as Stripe invoice links do.
 
-Later, as often as he likes, Andrew decrypts the recording and gives it to a separate attested view run with one question. The view run checks that the recording hashes to `C`, answers, and quotes only what the answer needs. The verifier checks that the view's `C` equals the record card's `C`.
+Later, as often as he likes, Andrew decrypts the recording on his laptop and stages some or all of its files for a separate attested view run with one question. The view run checks the staged files against the recording's file list and that list against `C`, answers, and names the files it saw. The view card's transcripts hold every staged file the agent read, so staging only the text files of the relevant pages is what limits what a view reveals. The verifier checks the record card in full, that the view request names the record card's attestation and its `C`, and that the view ran after the record.
 
 So Andrew can record billing, invoices and account settings today, and decide next month to present only "Ultra" to one reader and "paid every month since January" to another. A view can only use what the recording captured, which is a reason to record generously.
 
-Status: a spike, with a fixture recording and two views, then a real claude.ai recording. The record and view commands go here when it lands.
+```sh
+python3 applications/tab-teleport/sender/teleport.py --browser chrome --domain claude.ai --url https://claude.ai/settings/billing --emit \
+  | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude-rec.json'
+DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --record claude-rec --tools 'Bash(tt:*)' \
+  --prompt 'Record https://claude.ai/settings/billing (the plan and every invoice listed) and the account settings page.' \
+  --out local-data/claude-record-1
+DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --view local-data/claude-record-1 --stage '*/text.txt' \
+  --prompt 'Which Claude plan is this account currently subscribed to and paying for?' \
+  --answers Free,Pro,Max,Ultra,Team,Enterprise,unclear --runs 3 --tools Read,Grep,Glob --out local-data/claude-view-plan-1
+```
 
 ## Eight uses of the same kit
 

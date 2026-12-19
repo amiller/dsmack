@@ -34,8 +34,7 @@ newest block all of them have.
 
 A record card (request with `record`) has no transcripts: its `verdict` gives the recording's C, the sha256 of
 `recording-enc` (not in the card) and each snapshot's time and origin, and a **Recording** layer takes the place of
-Runs. A view card (request with `recording`) names its record card in `card.json` (`"record": "<card dir>"`, a
-sibling); its **Recording** layer, in place of Inputs, verifies that card in full and checks that the request names
+Runs. A view card (request with `recording`) holds its record card in `record/`; its **Recording** layer, in place of Inputs, verifies that card in full and checks that the request names
 its attestation's sha256 and its C, and that the view ran after the record.
 
 ## The layers

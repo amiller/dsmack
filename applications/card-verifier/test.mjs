@@ -14,7 +14,6 @@ if (failed(good).length) process.exit(1);
 
 const request = JSON.parse(dec.decode(await load("request.json"))), record = "record" in request, view = "recording" in request;
 const editJson = (n, fn) => async (m) => m === n ? enc.encode(JSON.stringify(fn(JSON.parse(dec.decode(await load(m)))))) : load(m);
-const card = JSON.parse(dec.decode(await load("card.json")));
 // A second record card for the view to be paired with: another recording of the same fixture.
 const OTHER_RECORD = "record-fixture-2";
 const firstInput = dec.decode(await load("inputs.txt")).trim().split("\n")[0];
@@ -32,8 +31,8 @@ const cases = {
   ...view ? {
     "view over a different recording (request names another C)": [editJson("request.json", (q) => ({ ...q, recording: { ...q.recording, C: "00".repeat(32) } })), ["Recording", "Report binding"]],
     "view naming another record attestation": [editJson("request.json", (q) => ({ ...q, recording: { ...q.recording, record_attestation: "00".repeat(32) } })), ["Recording", "Report binding"]],
-    "view paired with another record card": [editJson("card.json", (c) => ({ ...c, record: OTHER_RECORD })), ["Recording"]],
-    "record card's C edited": [async (m) => m === `../${card.record}/verdict` ? enc.encode(JSON.stringify({ ...JSON.parse(dec.decode(await load(m))), recording: { C: "00".repeat(32) } })) : load(m), ["Recording"]],
+    "view paired with another record card": [async (m) => m.startsWith("record/") ? new Uint8Array(await readFile(new URL(`../${OTHER_RECORD}/${m.slice(7)}`, dir))) : load(m), ["Recording"]],
+    "record card's C edited": [async (m) => m === "record/verdict" ? enc.encode(JSON.stringify({ ...JSON.parse(dec.decode(await load(m))), recording: { C: "00".repeat(32) } })) : load(m), ["Recording"]],
   } : {},
   ...record ? {} : { "edited transcript rationale": [async (m) => {
     if (m !== "run-1-transcript") return load(m);

@@ -55,14 +55,16 @@ function findPrompt(req, w) {
     "Cite the lines your answer rests on.";
 }
 
-// find.py admit_verdict: parse the final message and check its fields and citations against the inputs.
-function admitVerdict(text, w, answers, inputs) {
+// find.py admit_verdict: parse the final message and check its fields and citations against the inputs. A view's
+// inputs are not in the card: a citation must name a staged file, and find.py checked its line in the guest.
+function admitVerdict(text, w, answers, inputs, staged) {
   const body = w.sentence ? text.trim().replace(/^```json/, "").replace(/```$/, "").trim() : text.trim().replace(/^```json/, "").replace(/```$/, "");
   const v = JSON.parse(w.sentence && !body.startsWith("{") ? body.slice(body.lastIndexOf("\n{") + 1) : body);
   must(Object.keys(v).sort().join() === "answer,citations,rationale", "verdict fields");
   must(answers.includes(v.answer), "answer outside the allowed answers");
   must(typeof v.rationale === "string" && [...v.rationale].length <= 1000, "rationale");
   for (const c of v.citations) {
+    if (staged) { must(staged.includes(c.path), "citation path not a staged file: " + c.path); continue; }
     const file = inputs.find(([p]) => p === c.path);
     must(file, "citation path not an input: " + c.path);
     must(Number.isInteger(c.line) && c.line >= 1 && c.line <= file[1].filter((x) => x === 10).length + 1, "citation line out of range");
@@ -196,10 +198,10 @@ export async function verifyCard(load, { rpcs = [] } = {}) {
 
   const src = card.source;
   ctx.inputs = inputPaths.map((p) => ({ path: p, bundled: "inputs/" + p, href: src.commit ? `https://github.com/${src.repo}/blob/${src.commit}/${p}` : null }));
-  if (view) await step("Recording", `The view's inputs are files of the recording whose C the record card ${card.record} attests: that card verifies, the request names its attestation's sha256 and its C, and find.py in the guest checked the staged files against the recording's index`, async (v) => {
-    const rec = await verifyCard((n) => load(`../${card.record}/${n}`), { rpcs });
+  if (view) await step("Recording", `The view's inputs are files of the recording whose C the record card in record/ attests: that card verifies, the request names its attestation's sha256 and its C, and find.py in the guest checked the staged files against the recording's index`, async (v) => {
+    const rec = await verifyCard((n) => load(`record/${n}`), { rpcs });
     const failed = rec.layers.filter((l) => l.ok === false).map((l) => l.layer);
-    v("Record card", `${card.record}: ${rec.head}`);
+    v("Record card", rec.head);
     must(!failed.length, `the record card fails ${failed.join(", ")}`);
     const att = hex(await sha256(rec.files.attestation));
     v("Record attestation sha256", att);
@@ -257,7 +259,7 @@ export async function verifyCard(load, { rpcs = [] } = {}) {
       const bad = t.calls.find((c) => !allowedCall(request.agent.tools, c));
       must(!bad, `run ${i + 1}: ${bad?.name} ${bad?.args} is outside ${request.agent.tools.join(", ")}`);
       must(t.result.type === "result" && t.result.subtype === "success" && t.result.is_error === false, `run ${i + 1}: not a successful result`);
-      Object.assign(r, admitVerdict(t.result.result, findpy, request.answers, inputFiles));
+      Object.assign(r, admitVerdict(t.result.result, findpy, request.answers, inputFiles, view && verdict.staged));
       must(request.answers.includes(r.answer) && r.answer === verdict.run_answers[i], `run ${i + 1} answered ${r.answer}, verdict says ${verdict.run_answers[i]}`);
       v(`Run ${i + 1}`, `${r.answer}, ${r.turns} turns, ${t.calls.length} tool calls`);
     });

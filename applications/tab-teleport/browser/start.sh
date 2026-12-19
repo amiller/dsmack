@@ -1,6 +1,6 @@
 #!/bin/sh
 # One loop iteration per trait set: the bridge writes /tmp/traits.json and stops chromium to apply new traits.
-set -e
+set -ef  # no globbing: chromium flags such as --host-resolver-rules carry a literal *
 : "${VIEW:?set VIEW to vnc or none}"
 python3 /opt/bridge.py & python3 /opt/fixture.py &
 [ -f /tmp/traits.json ] || echo '{}' > /tmp/traits.json

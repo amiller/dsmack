@@ -182,8 +182,9 @@ def codex_command(cli, agent, text, endpoint):
               'model_providers.sentinel.base_url': endpoint + '/backend-api/codex',
               'model_providers.sentinel.wire_api': 'responses', 'model_providers.sentinel.env_key': CODEX_KEY_ENV,
               'model_providers.sentinel.supports_websockets': False, 'model_providers.sentinel.request_max_retries': 0,
-              'model_providers.sentinel.stream_max_retries': 0, **agent['settings']}
-    return [str(cli), '-a', 'never', 'exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check',
+              'model_providers.sentinel.stream_max_retries': 0, 'approval_policy': 'never', **agent['settings']}
+    # codex-cli 0.177.4 exec ignores `-a never` and asks for approvals unless approval_policy is set.
+    return [str(cli), 'exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check',
             '--sandbox', agent['sandbox'], '-m', agent['model'],
             *[a for k, v in config.items() for a in ('-c', f'{k}={json.dumps(v)}')], text]
 

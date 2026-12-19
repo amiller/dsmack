@@ -10,6 +10,7 @@ import argparse, json, os, re, sqlite3, subprocess, urllib.error, urllib.request
 from urllib.parse import urlsplit
 from yt_dlp.cookies import extract_cookies_from_browser, _get_chromium_based_browser_settings
 from chrome_localstorage import read_localstorage
+import guest_check
 
 BIN = {'brave': 'brave-browser', 'chrome': 'google-chrome', 'chromium': 'chromium'}
 SAMESITE = {-1: 'unspecified', 0: 'no_restriction', 1: 'lax', 2: 'strict'}
@@ -44,15 +45,19 @@ def main():
     a.add_argument('--domain', required=True, help='registrable domain whose cookies move, e.g. youtube.com')
     a.add_argument('--url', required=True); a.add_argument('--to', default='http://127.0.0.1:7901')
     a.add_argument('--dev', action='store_true', help='receiver is the unattested dev container on this machine')
+    a.add_argument('--pins', default=os.path.join(os.path.dirname(__file__), 'guest-pins.json'), help='attested receiver pins')
     a = a.parse_args()
-    if not a.dev: raise SystemExit('attested receivers need the attestation check, not built yet; pass --dev for the local container')
+    if not a.dev: print('attested receiver:', guest_check.check(json.load(open(a.pins)), lambda p, body: post(a.to, p, body)))
     u = urlsplit(a.url); origin = f'{u.scheme}://{u.netloc}'
     ls_dir = os.path.join(_get_chromium_based_browser_settings(a.browser)['browser_dir'], a.profile, 'Local Storage', 'leveldb')
     b = {'url': a.url, 'origin': origin, 'cookies': cookies(a.browser, a.profile, a.domain),
          'storage': {'local': read_localstorage(ls_dir, origin), 'session': {}}, 'traits': traits(a.browser, a.profile)}
     print(f"{len(b['cookies'])} cookies, {len(b['storage']['local'])} localStorage keys, traits {b['traits']}")
-    r = urllib.request.Request(a.to + '/teleport', json.dumps(b).encode(), {'Content-Type': 'application/json'})
-    try: print(urllib.request.urlopen(r, timeout=120).read().decode())
+    print(post(a.to, '/teleport', b))
+
+def post(to, path, body):
+    r = urllib.request.Request(to + path, json.dumps(body).encode(), {'Content-Type': 'application/json'})
+    try: return json.loads(urllib.request.urlopen(r, timeout=160).read())
     except urllib.error.HTTPError as e: raise SystemExit(f'receiver: {e.code} {e.read().decode()}')
 
-main()
+if __name__ == '__main__': main()

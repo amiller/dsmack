@@ -34,11 +34,11 @@ contract LeafEnrollmentTest is Test {
     function run(bool ios,bool fresh) internal {
         (MacAppAttestZKV1 a,bytes memory proof,bytes memory client,AppleAttestZK.PublicValues memory p,string memory f)=load(ios,fresh);
         bytes32 kid=vm.parseJsonBytes32(f,".kid");assertEq(a.enrollLeafProof(proof,client,p,key,EF.id()),kid);
-        (uint256 x,uint256 y,uint64 expiry,uint32 count,bool enrolled)=a.keys(kid);assertEq(x,p.x);assertEq(y,p.y);(,,,uint64 end)=a.endorsements().intermediates(EF.id());assertEq(expiry,end);assertEq(count,0);assertTrue(enrolled);
+        (uint256 x,uint256 y,uint64 expiry,uint32 count,bool enrolled,,)=a.keys(kid);assertEq(x,p.x);assertEq(y,p.y);(,,,uint64 end)=a.endorsements().intermediates(EF.id());assertEq(expiry,end);assertEq(count,0);assertTrue(enrolled);
         if(!ios && !fresh)return; // real-apple.json has no assertion for this key.
         bytes32 context=sha256(vm.parseJsonBytes(f,".assert.context"));bytes memory assertion=abi.encode(kid,vm.parseJsonBytes(f,".assert.auth"),uint256(vm.parseJsonBytes32(f,".assert.r")),uint256(vm.parseJsonBytes32(f,".assert.s")));
         assertEq(a.verify(context,assertion),kid);
-        (,,,count,)=a.keys(kid);assertEq(count,1);vm.expectRevert("assertion replay");a.verify(context,assertion);
+        (,,,count,,,)=a.keys(kid);assertEq(count,1);vm.expectRevert("assertion replay");a.verify(context,assertion);
     }
     function negative(bool ios) internal {
         (MacAppAttestZKV1 a,bytes memory proof,bytes memory client,AppleAttestZK.PublicValues memory p,)=load(ios,false);
@@ -62,7 +62,7 @@ contract LeafEnrollmentTest is Test {
         p.notBefore=uint64(block.timestamp+1);vm.expectRevert("certificate validity");a.enrollLeafProof(proof,client,p,key,EF.id());p.notBefore=before_;
         p.notAfter=uint64(block.timestamp-1);vm.expectRevert("certificate validity");a.enrollLeafProof(proof,client,p,key,EF.id());p.notAfter=after_;
         proof[100]^=0x01;vm.expectRevert(bytes4(keccak256("SumcheckFailed()")));a.enrollLeafProof(proof,client,p,key,EF.id());
-        (,,,,bool enrolled)=a.keys(sha256(abi.encodePacked(bytes1(0x04),p.x,p.y)));assertFalse(enrolled);
+        (,,,,bool enrolled,,)=a.keys(sha256(abi.encodePacked(bytes1(0x04),p.x,p.y)));assertFalse(enrolled);
     }
     function test_IntermediateExpiryCap() public {
         (MacAppAttestZKV1 a,bytes memory proof,bytes memory client,AppleAttestZK.PublicValues memory p,)=load(false,false);
@@ -71,7 +71,7 @@ contract LeafEnrollmentTest is Test {
         uint256 packed=uint256(vm.load(address(a.endorsements()),slot));uint64 end=uint64(block.timestamp+1);
         vm.store(address(a.endorsements()),slot,bytes32(uint256(uint64(packed))|(uint256(end)<<64)));
         (,,,uint64 stored)=a.endorsements().intermediates(EF.id());assertEq(stored,end);
-        bytes32 kid=a.enrollLeafProof(proof,client,p,key,EF.id());(,,uint64 expiry,,)=a.keys(kid);assertEq(expiry,end);
+        bytes32 kid=a.enrollLeafProof(proof,client,p,key,EF.id());(,,uint64 expiry,,,,)=a.keys(kid);assertEq(expiry,end);
     }
     function test_ExpiredEndorsement() public {
         (MacAppAttestZKV1 a,bytes memory proof,bytes memory client,AppleAttestZK.PublicValues memory p,)=load(false,false);

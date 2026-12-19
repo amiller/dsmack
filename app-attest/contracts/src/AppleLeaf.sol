@@ -2,7 +2,7 @@
 pragma solidity ^0.8.21;
 import {StrictDER as D} from "./StrictDER.sol";
 library AppleLeaf {
-    struct Parsed {bytes32 tbsHash;uint256 x;uint256 y;uint64 expires;uint256 rhi;uint256 rlo;uint256 shi;uint256 slo;}
+    struct Parsed {bytes32 tbsHash;uint256 x;uint256 y;uint64 expires;uint256 rhi;uint256 rlo;uint256 shi;uint256 slo;uint32 osVersion;}
     function parse(bytes memory cert,bytes32 issuerHash,bytes32 nonce,bytes32 acl) internal view returns(Parsed memory result){
         require(cert.length<=4096,"certificate size");
         D.Node memory outer=D.expect(cert,0,cert.length,0x30);require(outer.end==cert.length,"certificate trailing");
@@ -34,7 +34,7 @@ library AppleLeaf {
         uint256 x;uint256 y;assembly{x:=mload(add(point,32)) y:=mload(add(point,64))}result.x=x;result.y=y;
         n=D.expect(cert,n.end,tbs.end,0xa3);require(n.end==tbs.end,"TBS trailing");
         seq=D.expect(cert,n.body,n.end,0x30);require(seq.end==n.end,"extensions trailing");
-        extensions(cert,seq,nonce,acl);
+        result.osVersion=extensions(cert,seq,nonce,acl);
     }
     function scalar(bytes memory raw) internal pure returns(uint256 hi,uint256 lo){
         assembly{hi:=shr(128,mload(add(raw,32))) lo:=mload(add(raw,48))}
@@ -43,7 +43,7 @@ library AppleLeaf {
         uint256 nlo=0xffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973;
         require(hi<nhi || (hi==nhi && lo<nlo),"scalar range");
     }
-    function extensions(bytes memory cert,D.Node memory seq,bytes32 nonce,bytes32 acl) internal pure {
+    function extensions(bytes memory cert,D.Node memory seq,bytes32 nonce,bytes32 acl) internal pure returns(uint32 version){
         uint256 p=seq.body;uint256 count;uint256 required;bytes32[16] memory seen;
         while(p<seq.end){
             require(count<16,"too many extensions");D.Node memory ext=D.expect(cert,p,seq.end,0x30);p=ext.end;
@@ -59,8 +59,23 @@ library AppleLeaf {
                 if(id==keccak256(hex"551d25")){require(hash==keccak256(hex"300b06092a864886f763640418"),"Apple EKU");required|=4;}
                 else if(id==keccak256(hex"2a864886f763640802")){require(hash==keccak256(abi.encodePacked(hex"3024a1220420",nonce)),"certificate nonce");required|=8;}
                 else if(id==keccak256(hex"2a864886f763640806")){require(hash==acl,"key ACL");required|=16;}
+                else if(id==keccak256(hex"2a864886f763640807")){version=osVersion(cert,value);required|=32;}
             }
         }
-        require(required==31,"missing certificate extension");
+        require(required==63,"missing certificate extension");
+    }
+    /// OID 1.2.840.113635.100.8.7 opens with [1400] OCTET STRING "major.minor[.patch]" (macOS and iOS 27 leaves).
+    /// Returns major*10000+minor*100+patch.
+    function osVersion(bytes memory cert,D.Node memory value) internal pure returns(uint32 version){
+        D.Node memory seq=D.expect(cert,value.body,value.end,0x30);uint256 p=seq.body+6;uint256 h;
+        assembly{h:=shr(208,mload(add(add(cert,26),p)))}uint256 len=h&0xff;
+        require(seq.end==value.end && p+len<=seq.end && len<=8 && h==(0xbf8a78000400|(len+2)<<16|len),"OS version");
+        uint256 part;uint256 parts;bool digit;
+        for(uint256 i=p;i<=p+len;i++){
+            uint8 c=i<p+len?uint8(cert[i]):46;
+            if(c==46){require(digit && part<100 && parts++<3,"OS version");version=version*100+uint32(part);part=0;digit=false;}
+            else{require(c>=48 && c<=57,"OS version");part=part*10+c-48;digit=true;}
+        }
+        version*=uint32(100**(3-parts));
     }
 }

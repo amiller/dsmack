@@ -49,7 +49,7 @@ contract AppleAttestZKTest is Test {
         bytes32 context=sha256(vm.parseJsonBytes(fixture,".assert.context"));
         bytes memory proof=abi.encode(kid,vm.parseJsonBytes(fixture,".assert.auth"),uint256(vm.parseJsonBytes32(fixture,".assert.r")),uint256(vm.parseJsonBytes32(fixture,".assert.s")));
         if(block.chainid==31337){P256Verifier v=new P256Verifier();vm.etch(address(0x100),address(v).code);}
-        assertEq(adapter.verify(context,proof),kid);(,,,uint32 count,)=adapter.keys(kid);assertEq(count,1);
+        assertEq(adapter.verify(context,proof),kid);(,,,uint32 count,,,)=adapter.keys(kid);assertEq(count,1);
         vm.expectRevert("assertion replay");adapter.verify(context,proof);
     }
     function test_EmptyPolicy() public {
@@ -58,7 +58,7 @@ contract AppleAttestZKTest is Test {
         vm.expectRevert("empty policy");new MacAppAttestZKV1(e,address(this),bytes32(uint256(1)),bytes32(0),hex"61707061747465737400000000000000",3,false,mock);
     }
     function intermediateEnd() internal view returns(uint64 end){(,,,end)=adapter.endorsements().intermediates(EF.id());}
-    function test_EnrollmentAndAssertion() public {enroll();(uint256 x,uint256 y,uint64 expires,uint32 count,bool ok)=adapter.keys(kid);assertEq(x,p.x);assertEq(y,p.y);assertEq(expires,intermediateEnd());assertEq(count,0);assertTrue(ok);assertion();}
+    function test_EnrollmentAndAssertion() public {enroll();(uint256 x,uint256 y,uint64 expires,uint32 count,bool ok,,)=adapter.keys(kid);assertEq(x,p.x);assertEq(y,p.y);assertEq(expires,intermediateEnd());assertEq(count,0);assertTrue(ok);assertion();}
     function test_IOS() public {load("../app-attest/contracts/fixtures/iphone-apple.json",true);enroll();assertion();}
     function nativeEnroll(bytes memory data) internal {adapter.enroll(vm.parseJsonBytes(fixture,".cert"),vm.parseJsonBytes(fixture,".auth"),data,EF.id());}
     function test_NativeClientLength() public {vm.expectRevert("anchor expiry/client data");nativeEnroll(new bytes(2049));}
@@ -73,7 +73,7 @@ contract AppleAttestZKTest is Test {
     function test_ClientLength() public {vm.expectRevert("anchor expiry/client data");adapter.enrollLeafProof(hex"1234",new bytes(2049),p,EF.key(),EF.id());}
     function test_AnchorExpiry() public {vm.warp(2373148801);vm.expectRevert("anchor expiry/client data");adapter.enrollLeafProof(hex"1234",client,p,EF.key(),EF.id());}
     function test_TimeBounds() public {vm.warp(p.notBefore-1);vm.expectRevert("certificate validity");adapter.enrollLeafProof(hex"1234",client,p,EF.key(),EF.id());vm.warp(p.notAfter+1);vm.expectRevert("certificate validity");adapter.enrollLeafProof(hex"1234",client,p,EF.key(),EF.id());}
-    function test_VerifierFalse() public {mock.configure(mock.expected(),false);vm.expectRevert("attestation proof");adapter.enrollLeafProof(hex"1234",client,p,EF.key(),EF.id());(,,,,bool ok)=adapter.keys(kid);assertFalse(ok);}
+    function test_VerifierFalse() public {mock.configure(mock.expected(),false);vm.expectRevert("attestation proof");adapter.enrollLeafProof(hex"1234",client,p,EF.key(),EF.id());(,,,,bool ok,,)=adapter.keys(kid);assertFalse(ok);}
     function test_ProofMismatch() public {vm.expectRevert("proof bytes");adapter.enrollLeafProof(hex"1235",client,p,EF.key(),EF.id());}
     function test_AllPublicFields() public {
         AppleAttestZK.PublicValues memory original=p;

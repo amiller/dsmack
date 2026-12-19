@@ -1,7 +1,8 @@
 // node test.mjs [card]: the card (default bounty-payee) verifies against Base Sepolia, and each tampered copy
 // fails at exactly the layers that check what was changed.
 import { readFile } from "node:fs/promises";
-import { verifyCard } from "./verify.mjs";
+import http from "node:http";
+import { verifyCard, allowedCall, RPCS } from "./verify.mjs";
 const dir = new URL(`./cards/${process.argv[2] ?? "bounty-payee"}/`, import.meta.url);
 const load = async (n) => new Uint8Array(await readFile(new URL(n, dir)));
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -45,7 +46,29 @@ const cases = {
     view ? ["Freshness", "Recording", "Report binding"] : ["Freshness", "Report binding"]],
   "other workload's manifest": [async (m) => m === "compose-manifest.bin" ? new Uint8Array(await readFile(other)) : load(m), ["Guest"]],
 };
+// tamper/forged-key: bounty-payee with the answers flipped to "yes", report_data rebound and both assertions re-signed
+// by a fresh P-256 key. It passes only if the registry's keys() returns that key, as this added RPC does.
+const forged = JSON.parse(await readFile(new URL("./tamper/forged-key/forged-key.json", import.meta.url)));
+const liar = http.createServer(async (q, s) => { let b = ""; for await (const c of q) b += c; const j = JSON.parse(b);
+  if (j.method === "eth_call" && j.params[0].data.startsWith("0xdde5b7a1"))
+    return s.end(JSON.stringify({ jsonrpc: "2.0", id: j.id, result: "0x" + forged.x + forged.y + (1899676800).toString(16).padStart(64, "0") + "0".repeat(64) + "1".padStart(64, "0") }));
+  s.end(await (await fetch(RPCS[0], { method: "POST", headers: { "content-type": "application/json" }, body: b })).text());
+}).listen(0);
+const liarUrl = `http://127.0.0.1:${liar.address().port}`, forgedDir = new URL("./tamper/forged-key/", import.meta.url);
+const loadForged = async (n) => new Uint8Array(await readFile(new URL(n, forgedDir)));
 let bad = 0;
+const lied = await verifyCard(loadForged, { rpcs: [liarUrl] });
+const liedOk = failed(lied).join() === "Mac key,Runner build" && /RPCs disagree/.test(lied.layers.find((l) => l.layer === "Mac key").error);
+bad += !liedOk;
+console.log(liedOk ? "rejected" : "WRONG   ", "forged key with an added RPC that lies in keys() at", failed(lied).join(", "));
+liar.close();
+// Bash(tt:*) allows only tt commands with no shell operator; checked on the function, since a transcript with
+// another command would also break the report binding.
+const tools = ["Read", "Bash(tt:*)"], call = (command) => ({ name: "Bash", input: { command } });
+const toolOk = allowedCall(tools, call("tt open http://localhost:8000/")) && allowedCall(tools, { name: "Read", input: { file_path: "x" } })
+  && ![call("curl http://x"), call("tt open x; curl y"), call("tt open $(id)"), call("ttx"), { name: "Grep", input: {} }].some((c) => allowedCall(tools, c));
+bad += !toolOk;
+console.log(toolOk ? "rejected" : "WRONG   ", "Bash calls outside tt (allowedCall)");
 for (const [name, [loader, want]] of Object.entries(cases)) {
   const got = failed(await verifyCard(loader));
   const ok = got.join() === want.join();

@@ -1,6 +1,13 @@
 // The dsmack guest Attest and App Attest assertion checks, vendored from dsmack
 // dstack-compat/secret-release/policy.mjs at d399e790c9d11d9acda07ff7cb162d538027e0bb.
-// Changes from there: checkAssertion takes the registry reads as arguments and returns the CDHash and counters.
+// Changes from there:
+// - checkAssertion takes the key, validation category and an rpIdHash reader as arguments (verify.mjs reads them from
+//   several RPCs at the card's evidence block) and returns the CDHash and counter. The enrollment and expiry check
+//   (now with the root's ROOT_NOT_AFTER) is verify.mjs's Mac key layer; the canary check is its Canary layer.
+// - decodeAttestation returns the event names (`events`) in place of system_events.
+// - must() errors carry no "refused: " prefix.
+// - Removed: requestBinding, check, seal, open, p256Key, release, rpcChain and the secret-key constants; unpack,
+//   cbor and authData are no longer exported.
 const enc = new TextEncoder(), subtle = crypto.subtle;
 export const ATTEST_DOMAIN = "dsmack.appattest.guest-attest/1", SYSTEM_READY = "system-ready";
 export const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");

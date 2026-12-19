@@ -22,6 +22,19 @@ const AGENT_DOCKERFILE = blob("main", "applications/agent-turns/Dockerfile");
 const FIND_PY = "/opt/agent-turns/find.py", LAUNCH_DOMAIN = "dsmack.appattest.assertion/4";
 const CANARY_KINDS = ["Forgery", "Guest", "Runner", "Owner", "Oracle"];
 
+// A read that could not be made (network error, timeout, rate limit, server or RPC error). Its layer reads
+// "unchecked", never pass or fail; a 404 or an RPC disagreement is an answer and fails.
+export class Unchecked extends Error {}
+const reach = async (url, opts = {}) => {
+  let r;
+  try { r = await fetch(url, { ...opts, signal: AbortSignal.timeout(20000) }); } catch (e) { throw new Unchecked(`${url}: ${e.message}`); }
+  if (r.status === 403 || r.status === 429 || r.status >= 500) throw new Unchecked(`${url}: HTTP ${r.status} ${await r.text()}`);
+  return r;
+};
+// One compare per repo, branch and commit per page or process: api.github.com allows 60 anonymous calls an hour.
+const compares = new Map();
+export const status = (l) => l.ok === true ? "pass" : l.ok === false ? "fail" : l.ok === null ? "fact" : "unchecked";
+
 const enc = new TextEncoder(), dec = new TextDecoder();
 // Python's json.dumps(sort_keys=True, separators=(',', ':'), ensure_ascii=False), as find.canonical.
 const canonical = (v) => v === null || typeof v !== "object" ? JSON.stringify(v)
@@ -99,11 +112,12 @@ function readTranscript(raw) {
 
 export function chainReader(rpcs) {
   const send = async (rpc, method, params) => {
-    const res = await fetch(rpc, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
+    const res = await reach(rpc, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-    must(res.ok, `${rpc} ${method}: HTTP ${res.status} ${await res.clone().text()}`);
+    if (!res.ok) throw new Unchecked(`${rpc} ${method}: HTTP ${res.status} ${await res.text()}`);
     const r = await res.json();
-    if (r.error) throw new Error(`${rpc} ${method}: ${JSON.stringify(r.error)}`);
+    // An RPC that pruned the evidence block's state answers with an error here.
+    if (r.error) throw new Unchecked(`${rpc} ${method}: ${JSON.stringify(r.error)}`);
     return r.result;
   };
   // One request at a time per RPC, at most 20 a second: sepolia.base.org answers 429 above 25.
@@ -128,7 +142,7 @@ export function chainReader(rpcs) {
 const word = (b, k = 0) => b.subarray(32 * k, 32 * k + 32), int = (b) => BigInt("0x" + (hex(b) || "0"));
 const addr = (b) => "0x" + hex(b.slice(12, 32));
 
-export async function verifyCard(load, { rpcs = [] } = {}) {
+export async function verifyCard(load, { rpcs = [], expect } = {}) {
   const json = async (n) => JSON.parse(dec.decode(await load(n)));
   const card = await json("card.json"), request = await json("request.json"), verdict = await json("verdict");
   must(card.card === "dsmack.agent-check/2", `card format ${card.card}; this verifier reads dsmack.agent-check/2 (card.json with evidence_block, no line)`);
@@ -142,10 +156,12 @@ export async function verifyCard(load, { rpcs = [] } = {}) {
   const inputPaths = dec.decode(await load("inputs.txt")).trim().split("\n").filter(Boolean).map((p) => p.replace(/^inputs\//, ""));
   const inputFiles = await Promise.all(inputPaths.map(async (p) => [p, await load("inputs/" + p)]));
   const eb = card.evidence_block, chain = chainReader([...RPCS, ...rpcs]), E = eb.number;
-  const layers = [], step = async (layer, what, fn) => {
-    const values = [];
+  // A layer that reads values an earlier layer (in `after`) could not read is unchecked too.
+  const layers = [], step = async (layer, what, fn, after = []) => {
+    const values = [], skip = after.find((d) => layers.find((l) => l.layer === d).ok === "unchecked");
+    if (skip) return layers.push({ layer, what, ok: "unchecked", values, error: `needs ${skip}, which could not be checked` });
     try { const ok = await fn((k, v, href) => values.push([k, String(v), href])); layers.push({ layer, what, ok: ok === null ? null : true, values }); }
-    catch (e) { layers.push({ layer, what, ok: false, values, error: String(e.message || e) }); }
+    catch (e) { layers.push({ layer, what, ok: e instanceof Unchecked ? "unchecked" : false, values, error: String(e.message || e) }); }
   };
   const ctx = { keyId: hex(a.key_id) };
 
@@ -195,13 +211,15 @@ export async function verifyCard(load, { rpcs = [] } = {}) {
     if (typeof request.tab === "string") must(inputPaths.includes(request.tab), "request.tab is not an input");
     if (!src.commit) { v("Source", `the card names no source commit for these files; the card maker points to ${src.made_by} as their origin (not checked)`, src.made_by); return; }
     for (const [p, b] of inputFiles) {
-      const r = await fetch(`https://raw.githubusercontent.com/${src.repo}/${src.commit}/${p}`);
+      const r = await reach(`https://raw.githubusercontent.com/${src.repo}/${src.commit}/${p}`);
       must(r.ok, `${p}: ${r.status} at ${src.commit}`);
       must(eq(new Uint8Array(await r.arrayBuffer()), b), `${p} differs from ${src.repo}@${src.commit.slice(0, 7)}`);
     }
     // GitHub serves a fork's commits under the parent's name too, so the commit must be on one of the repo's own branches.
     const token = globalThis.process?.env?.GITHUB_TOKEN;
-    const cmp = await (await fetch(`https://api.github.com/repos/${src.repo}/compare/${src.branch}...${src.commit}`, token ? { headers: { authorization: `Bearer ${token}` } } : {})).json();
+    const url = `https://api.github.com/repos/${src.repo}/compare/${src.branch}...${src.commit}`;
+    if (!compares.has(url)) compares.set(url, reach(url, token ? { headers: { authorization: `Bearer ${token}` } } : {}).then((r) => r.json()));
+    const cmp = await compares.get(url);
     must(["identical", "behind"].includes(cmp.status), `${src.commit.slice(0, 7)} is not on ${src.repo} branch ${src.branch}: ${cmp.status ?? cmp.message}`);
     v("Source", `${src.repo} at ${src.commit}, on branch ${src.branch} (${cmp.status})`, `https://github.com/${src.repo}/tree/${src.commit}`);
   });
@@ -257,7 +275,7 @@ export async function verifyCard(load, { rpcs = [] } = {}) {
     v("Key id", hex(a.key_id));
     v("Expires", `${time(ctx.key.expires)}; Apple root usable until ${time(rootNotAfter)}`);
     must(ctx.key.enrolled && ctx.blockTime <= ctx.key.expires && ctx.blockTime <= rootNotAfter, "key is not enrolled, or it or the root has expired, at the evidence block");
-  });
+  }, ["Trust roots"]);
 
   await step("Runner build", "Both App Attest assertions (launch and guest attestation) verify under that key, and their CDHash is the card's runner pin and CDRegistry's approved build", async (v) => {
     must(ctx.key?.enrolled, "no enrolled key");
@@ -270,7 +288,7 @@ export async function verifyCard(load, { rpcs = [] } = {}) {
     must(ctx.attestAssertion.cdhash === card.pins.runner_cdhash && ctx.launchAssertion.cdhash === card.pins.runner_cdhash, "assertion CDHash is not the card's runner pin");
     v("CDRegistry.buildOf", hex(await chain.call(ctx.cds, "0x35512076" + card.pins.runner_cdhash, E)));
     v("Counters", `launch ${ctx.launchAssertion.counter}, attestation ${ctx.attestAssertion.counter}, registry ${ctx.key.counter}. The launch client data is fixed before the run and signed after it (runner-vm V3Launch.swift), so its counter is the higher. The counter counts every assertion this key has made: it orders runs on one key and carries no time. The registry's counter moves only when an assertion is submitted on chain, so being above it says nothing about when these were made.`);
-  });
+  }, ["Trust roots", "Mac key"]);
 
   await step("Launch", "The launch assertion names this manifest, and the attestation's run field is the hash of that launch", async (v) => {
     const parts = dec.decode(f["launch-client-data.bin"]).split("\0");
@@ -295,6 +313,15 @@ export async function verifyCard(load, { rpcs = [] } = {}) {
     v("Burned", burned ? "yes" : "no");
     must(!burned, "the canary burned this image or build");
     return null;
+  }, ["Trust roots"]);
+
+  // A misspelt or unknown field fails, so an expectation cannot pass unread.
+  if (expect) await step("Expectations", "The card is what the relying party expects (--expect): each given field equals the card's, and the request's bound block is at least bound_block_min", async (v) => {
+    const got = { prompt: request.prompt, answers: request.answers, answer: verdict.answer, manifest: card.pins.manifest,
+      bound_block_min: request.bound_block?.number, record_C: request.recording?.C ?? verdict.recording?.C };
+    const bad = Object.entries(expect).filter(([k, w]) => !(k in got) || (k === "bound_block_min" ? !(got[k] >= w) : canonical(got[k]) !== canonical(w)));
+    for (const [k, w] of Object.entries(expect)) v(k, `expected ${JSON.stringify(w)}; the card has ${k in got ? JSON.stringify(got[k]) : "no such field"}`);
+    must(!bad.length, `the card differs from the expectation in ${bad.map(([k]) => k).join(", ")}`);
   });
 
   const prompt = { text: findPrompt(request, findpy), commit: findpy.commit, href: blob(findpy.commit, "applications/agent-turns/find.py") + "#L" + findpy.line };
@@ -302,7 +329,9 @@ export async function verifyCard(load, { rpcs = [] } = {}) {
   r.claim = claim(r);
   r.trusted = trusted(r, ctx);
   r.unchecked = unchecked(r, ctx);
-  r.counts = { passed: layers.filter((l) => l.ok === true).length, failed: layers.filter((l) => l.ok === false).length, stated: layers.filter((l) => l.ok === null).length };
+  r.counts = { passed: layers.filter((l) => l.ok === true).length, failed: layers.filter((l) => l.ok === false).length, stated: layers.filter((l) => l.ok === null).length,
+    unchecked: layers.filter((l) => l.ok === "unchecked").length };
+  r.result = r.counts.failed ? "fail" : r.counts.unchecked ? "unchecked" : "pass";
   r.files = f;
   return r;
 }
@@ -329,7 +358,7 @@ function trusted({ card, compose, prompt, block, rpcs }, ctx) {
   return [
     { text: "Apple's App Attest root. AppleAttestRegistryV1 enrolls a key only under the root public key hardcoded in AppleEndorsements.sol; Apple decides which Macs get attestation keys.", href: blob("main", "app-attest/contracts/src/AppleEndorsements.sol") },
     { text: `The RPCs ${rpcs.join(", ")} and the deployed contracts. Every registry value, block hash included, comes from these RPCs, which must agree; operators who all lie the same way could forge the key, the build or the canary state. The contracts at the pinned addresses are taken to be the dsmack sources (contracts/src), and their bytecode is not compared with source here.`, href: blob("main", "contracts/src") },
-    { text: `The CDRegistry owner ${ctx.owner}, one account. It alone calls setBuild, which chooses the approved runner build. This verifier reads the registry at block ${block.number}, so a later setBuild does not change this result; at the latest block the approved build is ${ctx.buildIdLatest === ctx.buildId ? "still the same" : "different"}.`, href: `${CHAIN.explorer}/address/${ctx.owner}` },
+    { text: `The CDRegistry owner ${ctx.owner ?? "(not read)"}, one account. It alone calls setBuild, which chooses the approved runner build. This verifier reads the registry at block ${block.number}, so a later setBuild does not change this result; ${ctx.buildIdLatest === undefined ? "the approved build at the latest block was not read" : `at the latest block the approved build is ${ctx.buildIdLatest === ctx.buildId ? "still the same" : "different"}`}.`, href: `${CHAIN.explorer}/address/${ctx.owner}` },
     { text: `The runner build, CDHash ${card.pins.runner_cdhash}. What the Mac app does (boot only the measured image, sign only guest Attest statements) follows from its source, rebuilt with the steps in runner-vm/README.md. CDRegistry.registerBuild admits any re-signed copy with the same code under the approved build.`, href: blob("main", "runner-vm/README.md") + "#reproducing-a-published-build" },
     { text: `The base image ${card.pins.os_image}. base-vm/browser-sandbox-v1/image.sha256 recorded it at commit ad7c7c9, where the image-repro workflow derived it from source (run 41814071412); main records a later image now.`, href: `${REPO}/actions/runs/41814071412` },
     { text: `The guest's container images: ${images.map(imageRef).join("; ")}. The agent image is built FROM parent sha256:dedc0825… (Claude Code 2.1.187, /usr/local/bin/claude sha256 b49be8a5…), whose own build is not public; its layers and history are in the pulled image, and agent-turns has pinned it since commit 3760c56. The find.py in each published agent image is byte-identical to the one at the commit that pinned its workload (docs/agent-image-provenance.md). The prompt suffix shown is find.py's text at ${prompt.commit.slice(0, 7)}, the commit that pinned this workload.`, href: AGENT_DOCKERFILE },
@@ -355,10 +384,10 @@ function unchecked({ card, request, verdict, runs, inputs }, ctx) {
 
 // The report as plain text, for the CLI and the discussion bundle.
 export function text(r) {
-  const out = [`Claim: ${r.claim}`, "", `Checks: ${r.counts.passed} passed, ${r.counts.failed} failed; ${r.counts.stated} layers state facts without a pass/fail.`,
+  const out = [headline(r), "", `Claim: ${r.claim}`, "", `Checks: ${r.counts.passed} passed, ${r.counts.failed} failed, ${r.counts.unchecked} could not be checked; ${r.counts.stated} layers state facts without a pass/fail.`,
     `Registry state read at block ${r.block.number} (${r.block.time ? time(r.block.time) : "?"}) over ${r.rpcs.join(", ")}, which must agree.`, "", "Prompt the agent was given (find.py text at " + r.prompt.commit.slice(0, 7) + "):", indent(r.prompt.text), ""];
   for (const l of r.layers) {
-    out.push(`[${l.ok === true ? "pass" : l.ok === false ? "FAIL" : "fact"}] ${l.layer}: ${l.what}`);
+    out.push(`[${l.ok === false ? "FAIL" : status(l)}] ${l.layer}: ${l.what}`);
     for (const [k, v, href] of l.values) out.push(`    ${k}: ${v}${href ? `  <${href}>` : ""}`);
     if (l.error) out.push(`    error: ${l.error}`);
   }
@@ -374,6 +403,17 @@ export function text(r) {
   out.push("", "Not checked:", ...r.unchecked.map((t) => `  - ${t.text}`));
   return out.join("\n");
 }
+// The result first: any failure, then what could not be checked, then a pass.
+export function headline(r) {
+  const at = (s) => r.layers.filter((l) => status(l) === s).map((l) => l.layer).join(", ");
+  return r.result === "fail" ? `FAILED at ${at("fail")}` + (r.counts.unchecked ? `; could not check ${at("unchecked")}` : "")
+    : r.result === "unchecked" ? `NOT VERIFIED: nothing failed, but ${at("unchecked")} could not be checked` : `VERIFIED: all ${r.counts.passed} checks passed`;
+}
+
+// The result for a relying party's program (--json).
+export const json = (r) => ({ result: r.result, headline: headline(r), counts: r.counts, claim: r.claim, verdict: r.verdict, request: r.request, card: r.card,
+  block: r.block, rpcs: r.rpcs, prompt: r.prompt.text, layers: r.layers.map(({ ok, ...l }) => ({ status: status({ ok }), ...l })), trusted: r.trusted, not_checked: r.unchecked });
+
 export const preview = (s) => (s.length > 240 ? s.slice(0, 240) + ` … (${s.length} chars)` : s).replaceAll("\n", " | ");
 const indent = (s) => s.split("\n").map((x) => "    " + x).join("\n");
 
@@ -400,7 +440,7 @@ export function discuss(r) {
 
 Claim: ${r.claim}
 
-Checks: ${r.counts.passed} passed, ${r.counts.failed} failed.
+Checks: ${r.counts.passed} passed, ${r.counts.failed} failed, ${r.counts.unchecked} could not be checked.
 
 The verifier trusts, without checking:
 ${r.trusted.map((t) => "- " + t.text).join("\n")}
@@ -415,9 +455,10 @@ Start from those two lists. For each trusted item, say what a dishonest party in
 if (globalThis.process?.argv?.[1] && import.meta.url === (await import("node:url")).pathToFileURL(process.argv[1]).href) {
   const { readFile } = await import("node:fs/promises"), { join } = await import("node:path");
   const [dir, ...rest] = process.argv.slice(2);
-  must(dir, "usage: node verify.mjs <card-dir> [--rpc URL]... (each --rpc is added to the built-in RPCs)");
-  const rpcs = rest.flatMap((x, i) => rest[i - 1] === "--rpc" ? [x] : []);
-  const r = await verifyCard(async (n) => new Uint8Array(await readFile(join(dir, n))), { rpcs });
-  console.log(text(r));
-  process.exit(r.counts.failed ? 1 : 0);
+  must(dir, "usage: node verify.mjs <card-dir> [--rpc URL]... [--expect expect.json] [--json] (each --rpc is added to the built-in RPCs)");
+  const flag = (k) => rest.flatMap((x, i) => rest[i - 1] === k ? [x] : []);
+  const expect = flag("--expect").length ? JSON.parse(await readFile(flag("--expect")[0], "utf8")) : undefined;
+  const r = await verifyCard(async (n) => new Uint8Array(await readFile(join(dir, n))), { rpcs: flag("--rpc"), expect });
+  console.log(rest.includes("--json") ? JSON.stringify(json(r), null, 2) : text(r));
+  process.exit({ pass: 0, fail: 1, unchecked: 2 }[r.result]);
 }

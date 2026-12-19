@@ -10,7 +10,7 @@ body{margin:0;font:15px/1.5 system-ui,sans-serif}
 main{max-width:920px;margin:0 auto;padding:24px 16px 64px}
 h1{font-size:22px;margin:0 0 8px}h2{font-size:18px;margin:28px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
 .row{border-bottom:1px solid var(--line);padding:10px 0}
-.row b{display:inline-block;min-width:3.5em}.pass b{color:var(--ok)}.FAIL b{color:var(--bad)}.fact b{color:var(--mute)}
+.row b{display:inline-block;min-width:3.5em}.pass b{color:var(--ok)}.fail b{color:var(--bad)}.unchecked b{color:#b07000}.fact b{color:var(--mute)}
 dl{display:grid;grid-template-columns:minmax(9em,auto) 1fr;gap:2px 12px;margin:6px 0 0;font-size:13px}
 dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:light-dark(#f5f5f5,#1a1a1a);padding:10px}
@@ -43,7 +43,7 @@ li{margin:4px 0}table{border-collapse:collapse;font-size:13px}td{padding:2px 8px
 <button id="tar">Download discussion bundle</button>
 </main>
 <script type="module">
-import { verifyCard, text, discuss, manifestLines, preview } from "./verify.mjs";
+import { verifyCard, text, discuss, manifestLines, preview, status } from "./verify.mjs";
 const name = location.hash.slice(1) || "bounty-payee", base = new URL(`./cards/${name}/`, location.href);
 const rpcs = new URLSearchParams(location.search).getAll("rpc");
 const get = async (p) => { const r = await fetch(new URL(p, base)); if (!r.ok) throw new Error(`${p}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
@@ -59,7 +59,7 @@ $("prompt-h").textContent = `Prompt the agent was given: request.prompt plus fin
 $("prompt-note").append("The suffix is find.py ", link("prompt()", r.prompt.href), ` as of ${r.prompt.commit.slice(0, 7)}, the commit that pinned this workload. The transcripts do not record the prompt, and the find.py inside the agent image cannot yet be rebuilt from public sources.`);
 $("prompt").textContent = r.prompt.text;
 for (const l of r.layers) {
-  const tag = l.ok === true ? "pass" : l.ok === false ? "FAIL" : "fact", row = el("div", "", { className: "row " + tag }), dl = el("dl");
+  const tag = status(l), row = el("div", "", { className: "row " + tag }), dl = el("dl");
   row.append(el("b", tag), el("strong", l.layer + ": "), el("span", l.what));
   for (const [k, v, href] of l.values) { const dd = el("dd"); dd.append(link(v, href)); dl.append(el("dt", k), dd); }
   row.append(dl);

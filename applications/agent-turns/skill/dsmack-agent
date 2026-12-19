@@ -38,7 +38,7 @@ MAC = os.environ.get('DSMACK_MAC_HOST')
 # The request binds the latest block of the chain holding the registries, so the attestation shows the turn ran after it.
 BASE_SEPOLIA_RPC = 'https://base-sepolia-rpc.publicnode.com'
 # A card's evidence block is the newest block both of the verifier's built-in RPCs have (RPCS in card-verifier/verify.mjs).
-RPCS = (BASE_SEPOLIA_RPC, 'https://sepolia.base.org')
+RPCS = ('https://sepolia.base.org', 'https://base-sepolia.rpc.sentio.xyz')
 CHAIN = {'id': 84532, 'attest': '0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e', 'canary': '0x95afFDb230772F350dF71d1DF5597FCC69a690D3'}
 # On the Mac, each workload's dir holds runner/ (DsmackRunner.app, enrollment/, runtime/ with the disk templates and
 # gvproxy, base/) and workload/ (workload.img and compose-manifest.json from mac.py workload, image sha256:d4fcf41e…);

@@ -6,9 +6,10 @@ import { unpack } from "./bundle.mjs";
 // Trust roots. A card naming another chain or other contracts fails the first layer; CDRegistry is attest.cds().
 export const CHAIN = { name: "Base Sepolia", id: 84532, attest: "0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e",
   canary: "0x95afFDb230772F350dF71d1DF5597FCC69a690D3", explorer: "https://sepolia.basescan.org" };
-// Base Sepolia RPCs run by different operators (Allnodes, and Coinbase, which runs Base), each serving historical
-// eth_call and CORS. Every chain read goes to all of them, plus any the user adds, and they must answer identically.
-export const RPCS = ["https://base-sepolia-rpc.publicnode.com", "https://sepolia.base.org"];
+// Base Sepolia RPCs run by different operators (Coinbase, which runs Base, and Sentio), each serving eth_call back to the
+// registry's deployment (block 52374610) and CORS. Every chain read goes to all of them, plus any the user adds, and
+// they must answer identically. (publicnode.com keeps state for about 310 days, and refuses older eth_calls.)
+export const RPCS = ["https://sepolia.base.org", "https://base-sepolia.rpc.sentio.xyz"];
 const REPO = "https://github.com/amiller/dsmack", blob = (commit, path) => `${REPO}/blob/${commit}/${path}`;
 // The agent workloads this verifier knows, by manifest sha256: the dsmack commit that pinned the workload in
 // skill/dsmack-agent, the line of find.py prompt() there, and how that find.py builds the prompt and reads the reply:
@@ -169,6 +170,9 @@ function readTranscript(raw) {
   return { events, init, turns, calls, cwd, rel, thinking, limits, result: events.at(-1) };
 }
 
+// One request at a time per RPC across every reader in this process, at most 10 a second: sepolia.base.org answers 429
+// above 25 a second from one IP, and other processes on the IP (a test run's CLI children, other verifiers) share that.
+const queue = new Map();
 export function chainReader(rpcs) {
   const send = async (rpc, method, params) => {
     const res = await reach(rpc, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
@@ -179,11 +183,9 @@ export function chainReader(rpcs) {
     if (r.error) throw new Unchecked(`${rpc} ${method}: ${JSON.stringify(r.error)}`);
     return r.result;
   };
-  // One request at a time per RPC, at most 20 a second: sepolia.base.org answers 429 above 25.
-  const queue = new Map();
   const one = (rpc, method, params) => {
     const p = (queue.get(rpc) ?? Promise.resolve()).then(() => send(rpc, method, params));
-    queue.set(rpc, p.catch(() => {}).then(() => new Promise((ok) => setTimeout(ok, 50))));
+    queue.set(rpc, p.catch(() => {}).then(() => new Promise((ok) => setTimeout(ok, 100))));
     return p;
   };
   const req = async (method, params, pick = (x) => typeof x === "string" ? x.toLowerCase() : x) => {

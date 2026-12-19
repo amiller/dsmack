@@ -76,6 +76,7 @@ bad += !toolOk;
 console.log(toolOk ? "rejected" : "WRONG   ", "Bash calls outside tt (allowedCall)");
 // Unreachable sources: GitHub blocked (cards with a source commit), and an added RPC that has pruned the evidence
 // block's state, through the CLI with --json and a matching --expect. Nothing fails; the CLI exits 2.
+const why = (layers) => layers.filter((l) => (l.status ?? status(l)) === "unchecked").map((l) => `${l.layer}: ${l.error}`).join("; ");
 const statuses = (r) => r.layers.map((l) => `${l.layer} ${status(l)}`).join(", ");
 const card = JSON.parse(dec.decode(await load("card.json")));
 const expect = { prompt: request.prompt, answers: request.answers, answer: good.verdict.answer, manifest: card.pins.manifest,
@@ -105,7 +106,7 @@ console.log(erroringOk ? "unchecked" : "WRONG   ", "an added RPC answering every
 const matching = await cli(dir.pathname, "--expect", expectFile);
 const matchOk = matching.code === 0 && matching.r.result === "pass" && matching.r.layers.at(-1).layer === "Expectations";
 bad += !matchOk;
-console.log(matchOk ? "passes  " : "WRONG   ", "matching --expect: exit", matching.code);
+console.log(matchOk ? "passes  " : "WRONG   ", "matching --expect: exit", matching.code, why(matching.r.layers));
 // The card as a directory, a bundle file and a bundle URL gives the same --json, apart from lines naming the latest block.
 // The URL is $CARD_SITE/cards/<card>.tar (deploy.sh publishes them), or else a local server of the bundle.
 const name = process.argv[2] ?? "bounty-payee", tarFile = expectFile.replace("expect.json", `${name}.tar`);
@@ -117,14 +118,14 @@ const fromDir = await cli(dir.pathname), fromTar = await cli(tarFile), fromUrl =
 host.close();
 const bundleOk = fromDir.code === 0 && same(fromDir) === same(fromTar) && same(fromDir) === same(fromUrl);
 bad += !bundleOk;
-console.log(bundleOk ? "same    " : "WRONG   ", "--json from the directory, the bundle and", tarUrl);
+console.log(bundleOk ? "same    " : "WRONG   ", "--json from the directory, the bundle and", tarUrl, [fromDir, fromTar, fromUrl].map((x) => why(x.r.layers)).join(" | "));
 cases["--expect with a one-character prompt change"] = [(m) => load(m), ["Expectations"], { ...expect, prompt: expect.prompt.slice(0, -1) + "#" }];
 if (expect.record_C) cases["--expect with another recording's C"] = [(m) => load(m), ["Expectations"], { ...expect, record_C: "00".repeat(32) }];
 cases["--expect with a misspelt field"] = [(m) => load(m), ["Expectations"], { ...expect, anwser: expect.answer }];
 for (const [name, [loader, want, expect]] of Object.entries(cases)) {
-  const got = failed(await verifyCard(loader, { expect }));
+  const res = await verifyCard(loader, { expect }), got = failed(res);
   const ok = got.join() === want.join();
   bad += !ok;
-  console.log(ok ? "rejected" : "WRONG   ", name, "at", got.join(", ") || "no layer", ok ? "" : `(want ${want.join(", ")})`);
+  console.log(ok ? "rejected" : "WRONG   ", name, "at", got.join(", ") || "no layer", ok ? "" : `(want ${want.join(", ")}) ${why(res.layers)}`);
 }
 process.exit(bad ? 1 : 0);

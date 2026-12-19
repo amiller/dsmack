@@ -39,7 +39,7 @@ for event in [{'type': 'system', 'subtype': 'init', 'model': model},
               {'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'tool_use', 'name': tool}]}},
               {'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'text', 'text': 'x'}]}},
               {'type': 'result', 'subtype': 'success', 'is_error': False, 'num_turns': 2,
-               'result': json.dumps(verdict)}]:
+               'result': ('Seen.\\n\\n' if mode == 'browser' else '') + json.dumps(verdict)}]:
     print(json.dumps(event))
 '''
 

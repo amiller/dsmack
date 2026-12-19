@@ -162,7 +162,9 @@ def observe(transcript, agent):
 
 
 def admit_verdict(text, answers, inputs):
-    verdict = json.loads(text.strip().removeprefix('```json').removesuffix('```'))
+    # The reply ends with the object; a model sometimes puts a sentence before it.
+    body = text.strip().removeprefix('```json').removesuffix('```').strip()
+    verdict = json.loads(body if body.startswith('{') else body[body.rindex('\n{') + 1:])
     require(set(verdict) == {'answer', 'rationale', 'citations'}, 'verdict fields')
     require(verdict['answer'] in answers, 'answer outside enum')
     require(type(verdict['rationale']) is str and len(verdict['rationale']) <= 1000, 'rationale')

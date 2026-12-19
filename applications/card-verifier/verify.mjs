@@ -13,7 +13,7 @@ const WORKLOADS = {
   a503c76072427c05cc7ba601d818ecef1e4dac4c5640029bd43140b4a177b1df: { commit: "43868464c201c7443c914f88694a5ef385113e04", line: 75 },
   b94885c2d579b9c40373ca28388d647eadc76517d4ca4a9da8dd576a94558285: { commit: "45b14acb71a8052fcd3c008db2c4e4a4332ee329", line: 81 },
 };
-const IMAGE_PROVENANCE = blob("main", "docs/agent-image-provenance.md");
+const AGENT_DOCKERFILE = blob("main", "applications/agent-turns/Dockerfile");
 const FIND_PY = "/opt/agent-turns/find.py", LAUNCH_DOMAIN = "dsmack.appattest.assertion/4";
 const CANARY_KINDS = ["Forgery", "Guest", "Runner", "Owner", "Oracle"];
 
@@ -92,6 +92,9 @@ const addr = (b) => "0x" + hex(b.slice(12, 32));
 export async function verifyCard(load, { rpc = RPC } = {}) {
   const json = async (n) => JSON.parse(dec.decode(await load(n)));
   const card = await json("card.json"), request = await json("request.json"), verdict = await json("verdict");
+  must(card.card === "dsmack.agent-check/2", `card format ${card.card}; this verifier reads dsmack.agent-check/2 (card.json with evidence_block, no line)`);
+  const findpy = WORKLOADS[card.pins.manifest];
+  must(findpy, `this verifier has no find.py text for workload ${card.pins.manifest}`);
   const f = Object.fromEntries(await Promise.all(["request.json", "verdict", "attestation", "compose-manifest.bin", "launch-client-data.bin",
     "launch-assertion.cbor", ...Array.from({ length: request.runs }, (_, i) => `run-${i + 1}-transcript`)].map(async (n) => [n, await load(n)])));
   const manifest = JSON.parse(dec.decode(f["compose-manifest.bin"])), compose = JSON.parse(manifest.docker_compose_file);
@@ -113,9 +116,8 @@ export async function verifyCard(load, { rpc = RPC } = {}) {
     v("AppleAttestRegistryV1", CHAIN.attest, `${CHAIN.explorer}/address/${CHAIN.attest}`);
     v("Canary", CHAIN.canary, `${CHAIN.explorer}/address/${CHAIN.canary}`);
     const b = await chain.block(eb.number);
-    must(b?.hash === eb.hash, `block ${eb.number} on chain is ${b?.hash}, card says ${eb.hash}`);
     ctx.blockTime = Number(BigInt(b.timestamp));
-    v("Registry state read at", `block ${eb.number} (${time(ctx.blockTime)}), hash ${eb.hash}; the card maker chose this block, nothing in the evidence attests it`, `${CHAIN.explorer}/block/${eb.number}`);
+    v("Registry state read at", `block ${eb.number} (${time(ctx.blockTime)}), hash ${b.hash}; the card maker chose this block, nothing in the evidence attests it`, `${CHAIN.explorer}/block/${eb.number}`);
     ctx.cds = addr(await chain.call(CHAIN.attest, "0xb4eb10ce"));
     v("CDRegistry (attest.cds())", ctx.cds, `${CHAIN.explorer}/address/${ctx.cds}`);
     must(addr(await chain.call(CHAIN.canary, "0x3084e87f")).toLowerCase() === CHAIN.attest.toLowerCase()
@@ -127,6 +129,7 @@ export async function verifyCard(load, { rpc = RPC } = {}) {
     v("Approved build id", `${ctx.buildId} at block ${eb.number}; ${ctx.buildIdLatest === ctx.buildId ? "the same at the latest block" : ctx.buildIdLatest + " at the latest block"}`);
     must(card.chain.id === CHAIN.id && card.chain.attest.toLowerCase() === CHAIN.attest.toLowerCase()
       && card.chain.canary.toLowerCase() === CHAIN.canary.toLowerCase(), `card names chain ${card.chain.id}, attest ${card.chain.attest}, canary ${card.chain.canary}; this verifier pins ${CHAIN.id}, ${CHAIN.attest}, ${CHAIN.canary}`);
+    must(b.hash === eb.hash, `block ${eb.number} on chain is ${b.hash}, card says ${eb.hash}`);
   });
 
   await step("Freshness", "If the request binds a Base Sepolia block, that block exists with that hash and precedes the evidence block", async (v) => {
@@ -219,7 +222,7 @@ export async function verifyCard(load, { rpc = RPC } = {}) {
     v("Card's runner_cdhash", card.pins.runner_cdhash);
     must(ctx.attestAssertion.cdhash === card.pins.runner_cdhash && ctx.launchAssertion.cdhash === card.pins.runner_cdhash, "assertion CDHash is not the card's runner pin");
     v("CDRegistry.buildOf", hex(await chain.call(ctx.cds, "0x35512076" + card.pins.runner_cdhash)));
-    v("Counters", `launch ${ctx.launchAssertion.counter}, attestation ${ctx.attestAssertion.counter}, registry ${ctx.key.counter}; the registry's counter moves only when an assertion is submitted on chain, so being above it says nothing about when these were made`);
+    v("Counters", `launch ${ctx.launchAssertion.counter}, attestation ${ctx.attestAssertion.counter}, registry ${ctx.key.counter}. The launch client data is fixed before the run and signed after it (runner-vm V3Launch.swift), so its counter is the higher. The counter counts every assertion this key has made: it orders runs on one key and carries no time. The registry's counter moves only when an assertion is submitted on chain, so being above it says nothing about when these were made.`);
   });
 
   await step("Launch", "The launch assertion names this manifest, and the attestation's run field is the hash of that launch", async (v) => {
@@ -245,8 +248,6 @@ export async function verifyCard(load, { rpc = RPC } = {}) {
     return null;
   });
 
-  const findpy = WORKLOADS[card.pins.manifest];
-  must(findpy, `this verifier has no find.py text for workload ${card.pins.manifest}`);
   const prompt = { text: findPrompt(request), commit: findpy.commit, href: blob(findpy.commit, "applications/agent-turns/find.py") + "#L" + findpy.line };
   const r = { card, request, verdict, manifest, compose, layers, prompt, inputs: ctx.inputs, runs: ctx.runs, rpc, block: { ...eb, time: ctx.blockTime } };
   r.claim = claim(r);
@@ -265,7 +266,9 @@ function claim({ request: q, verdict: d, inputs }) {
     `The runs answered ${d.run_answers.map((x) => `"${x}"`).join(", ")}; under the "${q.aggregate}" rule the verdict is "${d.answer}".`;
 }
 
-const dockerRef = (image) => image.replace(/^127\.0\.0\.1:5005\//, "socrates1024/dsmack-");
+// Agent and browser images on a public registry, by the digest the manifest names. None is pushed yet.
+const PUBLIC_IMAGES = {};
+const imageRef = (image) => { const d = image.split("@")[1]; return PUBLIC_IMAGES[d] ? `docker pull ${PUBLIC_IMAGES[d]}@${d}` : `${d} (not on a public registry)`; };
 
 function trusted({ card, compose, prompt, block, rpc }, ctx) {
   const images = [...new Set(Object.values(compose.services).map((s) => s.image))];
@@ -275,7 +278,7 @@ function trusted({ card, compose, prompt, block, rpc }, ctx) {
     { text: `The CDRegistry owner ${ctx.owner}, one account. It alone calls setBuild, which chooses the approved runner build. This verifier reads the registry at block ${block.number}, so a later setBuild does not change this result; at the latest block the approved build is ${ctx.buildIdLatest === ctx.buildId ? "still the same" : "different"}.`, href: `${CHAIN.explorer}/address/${ctx.owner}` },
     { text: `The runner build, CDHash ${card.pins.runner_cdhash}. What the Mac app does (boot only the measured image, sign only guest Attest statements) follows from its source, rebuilt with the steps in runner-vm/README.md. CDRegistry.registerBuild admits any re-signed copy with the same code under the approved build.`, href: blob("main", "runner-vm/README.md") + "#reproducing-a-published-build" },
     { text: `The base image ${card.pins.os_image}. base-vm/browser-sandbox-v1/image.sha256 recorded it at commit ad7c7c9, where the image-repro workflow derived it from source (run 41814071412); main records a later image now.`, href: `${REPO}/actions/runs/41814071412` },
-    { text: `The agent images ${images.map((i) => i.split("@")[1].slice(0, 19) + "…").join(", ")} (docker pull ${images.map(dockerRef).join(", ")}). They are built FROM parent sha256:dedc0825… (Claude Code 2.1.187), which is not public, so find.py and the Claude Code binary inside cannot be rebuilt from public sources; agent-turns has pinned that parent since commit 3760c56. The prompt suffix shown is find.py's text at ${prompt.commit.slice(0, 7)}, the commit that pinned this workload.`, href: IMAGE_PROVENANCE },
+    { text: `The guest's container images: ${images.map(imageRef).join("; ")}. The agent image is built FROM parent sha256:dedc0825… (Claude Code 2.1.187), which is not public, so find.py and the Claude Code binary inside cannot be rebuilt from public sources; agent-turns has pinned that parent since commit 3760c56. The prompt suffix shown is find.py's text at ${prompt.commit.slice(0, 7)}, the commit that pinned this workload.`, href: AGENT_DOCKERFILE },
     { text: "Anthropic's API for the model name. The model in the transcripts is what the API reported to Claude Code through the sentinel service; Anthropic signs nothing here." },
     { text: "The operator's private-input disk. It carries the request, the inputs (env TURN and TREE_0..7) and the Claude credential, and is not measured. Only find.py's in-guest check that the inputs hash to request.inputs_sha256 binds them to the attestation." },
   ];
@@ -289,6 +292,7 @@ function unchecked({ request, verdict, runs, inputs }, ctx) {
     { text: `What the agent saw beyond its transcripts. Across the runs it opened ${reads.length ? reads.join(", ") : "no files"}${"tab" in request ? "" : ` (${reads.length} of ${inputs.length} inputs)`} and ran ${other.join("; ") || "nothing else"}. Whatever the answer depends on outside that, the agent assumed.` },
     { text: `Which Mac and operator ran it. The App Attest key ${ctx.keyId} is enrolled in the registry; nothing ties it to a person or a place.` },
     { text: request.bound_block ? `When it ran, beyond "after block ${request.bound_block.number}".` : "When it ran. The request binds no block and the evidence carries no timestamp." },
+    { text: "What the launch's receipt-evidence digest covers (the runner's record of the base VM launch). It is shown in the Launch layer and bound by the launch assertion, but its body is not in the card." },
     { text: `The evidence block is the card maker's choice; a card could name a block from before a setBuild that withdrew its runner build.` },
   ];
 }

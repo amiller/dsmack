@@ -8,8 +8,8 @@ what the verification trusts and what it does not establish. It has no imports o
     node verify.mjs cards/bounty-payee                  # report on stdout; exit 1 if any check fails
     node verify.mjs cards/bounty-payee --rpc URL        # another Base Sepolia RPC
     node test.mjs bounty-payee                          # the card passes; tampered copies fail at the right layer
-    python3 -m http.server -d ../.. 8000                # the same report as a page:
-    open http://127.0.0.1:8000/applications/card-verifier/#bounty-payee   # ?rpc=URL to change the RPC
+    python3 -m http.server 8000                         # the same report as a page:
+    open http://127.0.0.1:8000/#bounty-payee            # ?rpc=URL to change the RPC
 
 The page also builds a tar (card, evidence, report, inputs, verifier source) with a `DISCUSS.md` that starts your
 own agent from the trusted and unchecked lists.
@@ -88,6 +88,8 @@ cast storage 0x95afFDb230772F350dF71d1DF5597FCC69a690D3 0 --block $B --rpc-url $
   prompt suffix and report format this verifier uses are find.py's source at the pinning commit.
 - CDRegistry's owner is one account; it alone calls `setBuild`. Reading at the evidence block keeps a card
   verifiable after a later `setBuild`, but the card maker chooses that block.
+- Reads at the evidence block need an RPC that still serves that block's state; pruned nodes refuse old blocks.
+- The receipt-evidence digest inside the launch client data is shown, not opened.
 - The two bundled cards predate `bound_block`, so nothing attested says when they ran.
 - The private-input disk that carries the inputs and the Claude credential is not measured; find.py's in-guest
   digest check is what binds the inputs.

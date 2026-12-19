@@ -73,7 +73,8 @@ class FindTest(unittest.TestCase):
                          sorted(['verdict'] + [f'run-{n}-{k}' for n in (1, 2, 3) for k in ('transcript', 'verdict')]))
 
     def test_bound_block_passes_through(self):
-        # dsmack-agent run adds bound_block to every request; the pinned images' find.py must run it unchanged.
+        # dsmack-agent run adds bound_block to every request. This is HEAD's find.py; the pinned workloads' find.py
+        # (1d669ef, 4386846, 45b14ac) has the same run() checks, none on unknown request keys.
         self.spec['bound_block'] = {'number': 1, 'hash': '0x' + '00'*32}
         self.assertEqual(self.run_mode('ok')['answer'], 'yes')
 

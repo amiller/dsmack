@@ -82,11 +82,18 @@ export const OS = {
     ],
   },
   gateway: {
-    mrtd: [...MRTD, "7fe60787222bd394cb516abca2435f22f035ab2cc9c0a4b4b3b148e46297f3d931a237b72f359052c6e657d8c1409173"],
-    rtmr1: ["a7b523278d4f914ee8df0ec80cd1c3d498cbf1152b0c5eaf65bad9425072874a3fcf891e8b01713d3d9937e3e0d26c15", OBSERVED_RTMR1],
+    mrtd: [...MRTD, "7fe60787222bd394cb516abca2435f22f035ab2cc9c0a4b4b3b148e46297f3d931a237b72f359052c6e657d8c1409173",
+      // teep 53151de7: dstack-0.5.15 gateway, os_image_hash 4597735f... (dstackGatewayMRTDAllow).
+      "20038376b145055508e1a8538a864857e8180f989ea8aac4954d432c494872aa48e6946b381fe6bb28d8b9e703ed65d3"],
+    // LOCAL: the dstack-0.5.15 gateway (os_image_hash 4597735f...), observed in live quotes 2026-12-18. teep 53151de7
+    // lists this value only as the model tier's dstack-nvidia-0.5.15 RTMR1, not for the gateway.
+    rtmr1: ["a7b523278d4f914ee8df0ec80cd1c3d498cbf1152b0c5eaf65bad9425072874a3fcf891e8b01713d3d9937e3e0d26c15", OBSERVED_RTMR1,
+      "786417fa26b5d90d1289025506055e511ff09fd608f4727bb3cf159279a52af23117b6248024d0b186aceabebf6f86ec"],
     rtmr2: [
       "24847f5c5a2360d030bc4f7b8577ce32e87c4d051452c937e91220cab69542daef83433947c492b9c201182fc9769bbe",
       "764489f277a8540189761e72b4238ba36d4d647e11bd958d8ab5522af2a4867b0ff63e06b0c4967f1857236244040a5d",
+      // LOCAL: the dstack-0.5.15 gateway, observed in live quotes 2026-12-18; teep 53151de7 does not list it.
+      "255b32bf5ea23ac7f1d2b94926a500abb532d6f640d26dd5c07eff7011bac2f271420a433a4c0041cad889009296ffae",
     ],
   },
 };

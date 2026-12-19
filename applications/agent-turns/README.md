@@ -147,13 +147,16 @@ The Codex workload (`mac.py workload --agent codex`, selector
 exec --json` with a custom provider whose `base_url` is the sentinel endpoint
 plus `/backend-api/codex`, `supports_websockets=false` and a placeholder
 `env_key`. Its `sentinel` runs `sentinel.py` in `chatgpt-subscription` mode
-under `dashcam/sentinel_rec.py`. It forwards only paths under
+under `dashcam/sentinel_rec.py --models-only`. It forwards only paths under
 `/backend-api/codex/` to chatgpt.com, sets the access token and account id
 from a Codex `auth.json`, and refreshes the access token at auth.openai.com the
 way codex-cli 0.177.4 does. Both hosts sit in Cloudflare's 104.16.0.0/13 and
 172.64.0.0/13, its only egress besides the resolver. The chain stays in the
 sentinel container; `find.py` reads it from `GET /<token>/dashcam`, closes a
-copy as `dashcam-chain`, and `report_data` binds its head.
+copy as `dashcam-chain`, and `report_data` binds its head. Of each call the chain
+keeps the path, status, requested model, `response.model` and `openai-model`
+headers; request headers, prompts, output, usage and the account's plan, usage
+window and credit headers are not recorded, so the chain can go on a card.
 
 This is #103's route: the credential proxy is part of the application's measured
 compose, so the base image carries no provider code and needs no change for it.

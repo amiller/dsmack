@@ -1,6 +1,9 @@
 """Run the guest sentinel unchanged, appending every request and response it handles to the chain.
 
-usage: sentinel_rec.py --dashcam DIR --sentinel-source DIR <sentinel arguments>
+usage: sentinel_rec.py --dashcam DIR --sentinel-source DIR [--models-only] <sentinel arguments>
+
+--models-only records of each call only what dashcam.model_calls reads (dashcam.model_fields), so the chain can be
+published without the account's headers, prompts or output.
 
 GET /<token>/dashcam returns the chain so far, {chain: chain.jsonl text, head: head state}, and is not recorded.
 """
@@ -9,11 +12,12 @@ import fcntl
 import json
 import sys
 
-from dashcam import Chain
+from dashcam import Chain, model_fields
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--dashcam', required=True)
 parser.add_argument('--sentinel-source', required=True)
+parser.add_argument('--models-only', action='store_true')
 args, rest = parser.parse_known_args()
 sys.path.insert(0, args.sentinel_source)
 from harness.sentinel import sentinel  # noqa: E402
@@ -30,10 +34,12 @@ def recorded(self, method, raw_path, headers, body):
             recording = {'chain': log.read(), 'head': chain.state.read_text() if chain.state.exists() else ''}
         return 200, {'content-type': 'application/json'}, json.dumps(recording).encode()
     path = sentinel._redact_path(raw_path, self.token.decode())
-    kept = {k: v for k, v in headers.items() if k.lower() not in sentinel.CREDENTIAL_HEADERS}
-    chain.append('sentinel', 'request', body or b'', {'method': method, 'path': path, 'headers': kept})
+    keep = (lambda kind, data, hdrs: model_fields(path, kind, data, hdrs)) if args.models_only else (lambda kind, data, hdrs: (data, hdrs))
+    data, kept = keep('request', body or b'', {k: v for k, v in headers.items() if k.lower() not in sentinel.CREDENTIAL_HEADERS})
+    chain.append('sentinel', 'request', data, {'method': method, 'path': path, 'headers': kept})
     status, hdrs, payload = handle(self, method, raw_path, headers, body)
-    chain.append('sentinel', 'response', payload, {'path': path, 'status': status, 'headers': dict(hdrs)})
+    data, kept = keep('response', payload, dict(hdrs))
+    chain.append('sentinel', 'response', data, {'path': path, 'status': status, 'headers': kept})
     return status, hdrs, payload
 
 

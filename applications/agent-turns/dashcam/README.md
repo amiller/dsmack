@@ -16,7 +16,8 @@ laptop tmux ──ssh──> relay ──private net──> agent: ptyd -> tmux 
 - `relay.py` joins the user's terminal to the agent's `ptyd.py` and appends every input and
   output chunk, each window size, and each attach and detach.
 - `sentinel_rec.py` runs the guest sentinel unchanged and appends every request and response
-  it handles, with the run token redacted from paths and credential headers dropped. `GET /<token>/dashcam`
+  it handles, with the run token redacted from paths and credential headers dropped; with `--models-only` it
+  keeps of each Responses call only the model fields `dashcam.py models` reads. `GET /<token>/dashcam`
   returns the chain so far without recording it; a Codex turn's `find.py` reads its model calls
   there (../README.md).
 - `dashcam.py close` appends the agent CLI's own transcripts, closes the chain and writes its

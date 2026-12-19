@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from dashcam import Chain, cast, close, entries, model_calls, verify
+from dashcam import Chain, cast, close, entries, model_calls, model_fields, verify
 
 
 def test_two_writers_one_chain_verifies_and_replays(tmp_path):
@@ -37,12 +37,17 @@ def test_edited_segment_breaks_the_chain(tmp_path):
         verify(tmp_path/'chain.jsonl', head)
 
 
-def test_model_calls_report_requested_and_served_models(tmp_path):
+@pytest.mark.parametrize('models_only', [False, True])
+def test_model_calls_report_requested_and_served_models(tmp_path, models_only):
     chain = Chain(tmp_path)
+    keep = model_fields if models_only else lambda path, kind, data, headers: (data, headers)
     for call in json.loads((Path(__file__).parent/'testdata/codex-responses.json').read_text())['calls']:
         path = '/<token>/backend-api/codex/responses'
-        chain.append('sentinel', 'request', json.dumps(call['request']).encode(), {'method': 'POST', 'path': path})
-        chain.append('sentinel', 'response', call['body'].encode(), {'path': path, 'status': 200, 'headers': call['headers']})
+        data, _ = keep(path, 'request', json.dumps(call['request']).encode(), {})
+        chain.append('sentinel', 'request', data, {'method': 'POST', 'path': path})
+        data, headers = keep(path, 'response', call['body'].encode(), call['headers'])
+        chain.append('sentinel', 'response', data, {'path': path, 'status': 200, 'headers': headers})
+    assert ('x-codex-safety' in (tmp_path/'chain.jsonl').read_text()) != models_only
     assert list(model_calls(entries(tmp_path/'chain.jsonl'))) == [
         {'requested_model': 'gpt-6.2-sol', 'status': 200, 'openai_model': None, 'event_openai_model': [],
          'response_model': 'gpt-6.2-sol'},

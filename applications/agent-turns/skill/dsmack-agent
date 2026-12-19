@@ -226,7 +226,12 @@ def mac(request, tree, out, kind, tab=None):
     (out/'result').mkdir()
     subprocess.run(['/sbin/debugfs', '-R', f'rdump / {out/"result"}', str(out/'out/result.img')], check=True, capture_output=True)
     subprocess.run(['gzip', str(out/'out/result.img')], check=True)
-    shutil.copytree(out/'result'/selector/'outputs/artifacts', out/'artifacts')
+    outputs = out/'result'/selector/'outputs'
+    if not (outputs/'artifacts/attestation').exists():
+        streams = [outputs/'streams/stderr', *sorted(outputs.glob('artifacts/run-*-stderr'))]
+        sys.exit('the guest turn failed without an attestation; its stderr:\n' + '\n'.join(
+            f'--- {p.relative_to(outputs)}\n' + p.read_bytes()[-4000:].decode(errors='replace') for p in streams if p.exists()))
+    shutil.copytree(outputs/'artifacts', out/'artifacts')
     return turn.from_guest_attest((out/'artifacts/attestation').read_bytes(), request, out/'artifacts', out/'out',
                                   out/'runner/enrollment', CDHASH, OS_IMAGE, MANIFEST)
 

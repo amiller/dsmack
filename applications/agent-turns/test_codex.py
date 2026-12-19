@@ -35,9 +35,16 @@ def jwt(exp):
     return part({'alg': 'none'}) + '.' + part({'exp': exp}) + '.sig'
 
 
+# Account headers as chatgpt.com sends them with each Responses call; none may reach the dashcam chain.
+ACCOUNT_HEADERS = {'x-codex-plan-type': 'plus', 'x-codex-primary-used-percent': '12', 'x-codex-primary-window-minutes': '300',
+                   'x-codex-credits-balance': '5', 'x-codex-credits-has-credits': 'true'}
+
+
 def sse(model, served):
+    usage = {'input_tokens': 10, 'output_tokens': 1, 'total_tokens': 11}
     events = [{'type': 'response.created', 'response': {'id': 'resp_1', 'model': served, 'status': 'in_progress'}},
-              {'type': 'response.completed', 'response': {'id': 'resp_1', 'model': served, 'status': 'completed'}}]
+              {'type': 'response.output_text.delta', 'delta': 'secret output'},
+              {'type': 'response.completed', 'response': {'id': 'resp_1', 'model': served, 'status': 'completed', 'usage': usage}}]
     return ''.join('event: %s\ndata: %s\n\n' % (e['type'], json.dumps(e)) for e in events).encode()
 
 
@@ -57,6 +64,8 @@ class Upstream(http.server.BaseHTTPRequestHandler):
             status, out = 200, sse(MODEL, json.loads(body)['model'])
         self.send_response(status)
         self.send_header('Content-Type', 'text/event-stream')
+        for k, v in ACCOUNT_HEADERS.items():
+            self.send_header(k, v)
         self.send_header('Content-Length', str(len(out)))
         self.end_headers()
         self.wfile.write(out)
@@ -142,13 +151,14 @@ def test_dashcam_records_requested_and_served_model_without_tokens(upstream, tmp
                              '--listen-host', '127.0.0.1', '--listen-port', str(port), '--provider-route', upstream['origin'],
                              '--ca-bundle', upstream['ca'], '--auth-mode', 'chatgpt-subscription',
                              '--credential-file', str(tmp_path/'auth.json'), '--allow-group-readable-credential-file',
-                             '--ready-file', str(tmp_path/'ready')])
+                             '--ready-file', str(tmp_path/'ready'), '--models-only'])
     try:
         while not (tmp_path/'ready').exists():
             assert proc.poll() is None
             time.sleep(0.05)
         request = urllib.request.Request('http://127.0.0.1:%d/tok/backend-api/codex/responses' % port,
-                                         json.dumps({'model': MODEL}).encode(), {'Authorization': 'Bearer sentinel'})
+                                         json.dumps({'model': MODEL, 'input': 'secret prompt'}).encode(),
+                                         {'Authorization': 'Bearer sentinel', 'chatgpt-account-id': 'other'})
         assert urllib.request.urlopen(request).status == 200
         recording = find.fetch_dashcam('http://127.0.0.1:%d/tok' % port)
     finally:
@@ -158,8 +168,11 @@ def test_dashcam_records_requested_and_served_model_without_tokens(upstream, tmp
     log = dashcam.verify(tmp_path/'dashcam-chain', (tmp_path/'dashcam-head').read_text().strip())
     assert list(dashcam.model_calls(log)) == [{'requested_model': MODEL, 'response_model': MODEL, 'status': 200,
                                                'openai_model': None, 'event_openai_model': []}]
-    raw = (tmp_path/'dashcam-chain').read_text()
+    raw = (tmp_path/'dashcam-chain').read_text() + (tmp_path/'dashcam-head').read_text()
     assert 'refresh-1' not in raw and upstream['valid'].split('.')[1] not in raw
+    decoded = raw + ''.join(base64.b64decode(e['data']).decode() for e in log)
+    for word in ['plan-type', 'plus', 'credit', 'usage', 'used-percent', 'window', 'account', 'secret', 'tokens']:
+        assert word not in decoded.lower(), word
 
 
 FAKE_CODEX = '''#!/usr/bin/env python3

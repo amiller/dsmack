@@ -36,7 +36,8 @@ if mode == 'edit':
 if mode == 'record':
     assert sys.argv[sys.argv.index('--allowedTools') + 1] == 'Bash(tt:*)'
 line = 99 if mode == 'badline' else 2
-verdict = {'answer': 'yes', 'rationale': 'checked', 'citations': [] if mode == 'browser' else [{'path': 'src/a.py', 'line': line}]}
+cite = {'pagecite': ('001/text.txt', 2), 'pageout': ('001/text.txt', 1)}.get(mode, ('src/a.py', line))
+verdict = {'answer': 'yes', 'rationale': 'checked', 'citations': [] if mode == 'browser' else [{'path': cite[0], 'line': cite[1]}]}
 for event in [{'type': 'system', 'subtype': 'init', 'model': model},
               {'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'tool_use', 'name': tool}]}},
               {'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'text', 'text': 'x'}]}},
@@ -172,6 +173,15 @@ class FindTest(unittest.TestCase):
         self.assertEqual(verdict['staged'], ['src/a.py', '001/text.txt:2-2'])
         self.assertEqual((self.inputs/'files'/'001'/'text.txt:2-2').read_text(), 'bob')
         self.assertFalse((self.inputs/'lines').exists())
+
+    def test_view_cites_page_line_inside_staged_range(self):
+        self.view_lines('bob')
+        self.assertEqual(self.run_mode('pagecite')['answer'], 'yes')
+
+    def test_view_cites_page_line_outside_staged_range_refused(self):
+        self.view_lines('bob')
+        with self.assertRaisesRegex(ValueError, 'citation line not in a staged range'):
+            self.run_mode('pageout')
 
     def test_view_line_absent_from_lines_json_refused(self):
         self.view_lines('mallory')

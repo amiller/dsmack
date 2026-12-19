@@ -254,6 +254,12 @@ def admit_verdict(text, answers, inputs):
     require(type(verdict['rationale']) is str and len(verdict['rationale']) <= 1000, 'rationale')
     for cite in verdict['citations']:
         path = (inputs/cite['path']).resolve()
+        # A view's page staged as ranges text.txt:A-B may be cited as text.txt at a page line inside one of them.
+        ranges = [p.name.rsplit(':', 1)[1].split('-') for p in inputs.rglob('*')
+                  if p.parent == path.parent and p.name.startswith(path.name + ':')] if not path.exists() else []
+        if ranges:
+            require(any(int(a) <= cite['line'] <= int(b) for a, b in ranges), 'citation line not in a staged range')
+            continue
         require(path.is_relative_to(inputs) and path.is_file(), 'citation path not an input: ' + cite['path'])
         lines = path.read_bytes().count(b'\n') + 1
         require(type(cite['line']) is int and 1 <= cite['line'] <= lines, 'citation line out of range')

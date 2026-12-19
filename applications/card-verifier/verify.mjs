@@ -79,7 +79,8 @@ function findPrompt(req, w) {
 }
 
 // find.py admit_verdict: parse the final message and check its fields and citations against the inputs. A view's
-// inputs are not in the card: a citation must name a staged file, and find.py checked its line in the guest.
+// inputs are not in the card: a citation must name a staged file, or a page line inside a staged range, and find.py
+// checked its line in the guest.
 function admitVerdict(text, w, answers, inputs, staged) {
   const body = w.sentence ? text.trim().replace(/^```json/, "").replace(/```$/, "").trim() : text.trim().replace(/^```json/, "").replace(/```$/, "");
   const v = JSON.parse(w.sentence && !body.startsWith("{") ? body.slice(body.lastIndexOf("\n{") + 1) : body);
@@ -87,7 +88,9 @@ function admitVerdict(text, w, answers, inputs, staged) {
   must(answers.includes(v.answer), "answer outside the allowed answers");
   must(typeof v.rationale === "string" && [...v.rationale].length <= 1000, "rationale");
   for (const c of v.citations) {
-    if (staged) { must(staged.includes(c.path), "citation path not a staged file: " + c.path); continue; }
+    // A page staged as ranges text.txt:A-B may be cited as text.txt at a page line inside one of them.
+    const inRange = (s) => { const m = s.startsWith(c.path + ":") && s.slice(c.path.length + 1).match(/^(\d+)-(\d+)$/); return m && +m[1] <= c.line && c.line <= +m[2]; };
+    if (staged) { must(staged.includes(c.path) || staged.some(inRange), "citation path not a staged file: " + c.path); continue; }
     const file = inputs.find(([p]) => p === c.path);
     must(file, "citation path not an input: " + c.path);
     must(Number.isInteger(c.line) && c.line >= 1 && c.line <= file[1].filter((x) => x === 10).length + 1, "citation line out of range");

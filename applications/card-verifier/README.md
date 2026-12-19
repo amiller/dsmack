@@ -55,7 +55,14 @@ A bundle (`node bundle.mjs <card-dir>`) is a ustar file of the card's files plus
 A record card (request with `record`) has no transcripts: its `verdict` gives the recording's C, the sha256 of
 `recording-enc` (not in the card) and each snapshot's time and origin, and a **Recording** layer takes the place of
 Runs. A view card (request with `recording`) holds its record card in `record/`; its **Recording** layer, in place of Inputs, verifies that card in full and checks that the request names
-its attestation's sha256 and its C, and that the view ran after the record.
+its attestation's sha256 and its C, and that the view ran after the record. A view of a line-range workload also holds
+its staged inputs in `inputs/`: files staged whole under `files/`, and under `lines/NNN/` each staged range of a page's
+text (`text.txt:A-B`, the lines and their salts) and the page's `lines.json` (sha256(salt || line) of every line).
+The layer checks that they and the row `["index", C]` hash to `request.inputs_sha256`, and that each staged line hashes
+with its salt to its entry in `lines.json`; the page's other lines are in the card only as salted hashes.
+
+A card directory may also hold `expect.json`, the `--expect` a relying party would pass for it; `cards.test.mjs` checks
+that it passes and fails with the prompt, answer or `bound_block_min` changed.
 
 ## The layers
 

@@ -21,6 +21,9 @@ const WORKLOADS = {
   // A record turn (record_prompt() at line 97) and a view over a recording (prompt()).
   da002885d458ed1616ea7d3ac18b191fc6c7839531e35601ccd058fed1a41428: { commit: "53bee922629fbe15cd586ebd5b3cd0a85767751e", line: 97, browser: true, sentence: true },
   "5a020919d72364cb9cfe55ec84a5eb935cad9961bd5eb8fb3f0a336a4a3ff26c": { commit: "53bee922629fbe15cd586ebd5b3cd0a85767751e", line: 81, browser: true, sentence: true },
+  // The record and view workloads with line ranges: the bridge seals lines.json and salts.json, find.py checks staged lines.
+  "5fa402db049230e035871a5e1ae4d6c10fd5896778bfcbf211dc30bef195fb6f": { commit: "b583624b05a575f2d46396ad55e3730c10abdc53", line: 97, browser: true, sentence: true },
+  ab8e877f0124ea1edb3048c358820fb39106b4c4eb6bfed6e0955b3c5efc3f4d: { commit: "b583624b05a575f2d46396ad55e3730c10abdc53", line: 81, browser: true, sentence: true, lines: true },
 };
 const AGENT_DOCKERFILE = blob("main", "applications/agent-turns/Dockerfile");
 const FIND_PY = "/opt/agent-turns/find.py", LAUNCH_DOMAIN = "dsmack.appattest.assertion/4";

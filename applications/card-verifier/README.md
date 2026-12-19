@@ -51,6 +51,13 @@ A record card (request with `record`) has no transcripts: its `verdict` gives th
 Runs. A view card (request with `recording`) holds its record card in `record/`; its **Recording** layer, in place of Inputs, verifies that card in full and checks that the request names
 its attestation's sha256 and its C, and that the view ran after the record.
 
+A Codex card (`request.agent.cli` is `codex`) adds `dashcam-chain` and `dashcam-head`. Its transcripts are
+`codex exec --json` output, and its **Runs** layer checks that the chain hashes to the head `report_data` binds,
+then lists each model call's requested model, `response.model`, `openai-model` headers and status. A call served
+another model fails the layer unless `request.agent.count_reroutes` is set, in which case the verdict's `reroutes`
+and `mismatches` must equal the counts in the transcripts and the chain. The chain holds only those model fields;
+the sentinel does not record the account's headers, prompts or output.
+
 ## The layers
 
 | Layer | Checks | Rests on |

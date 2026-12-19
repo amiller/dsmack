@@ -69,15 +69,20 @@ HELPERS = {'export_subscription.py': TURNS.parent/'pilot-client/workload/export_
 
 # On the Mac: write the private disk, then one hvf-v3 launch of the workload with it.
 MAC_RUN = r'''set -euo pipefail
-D=$HOME/$1; T=$D/t/$2; R=$D/runner; N=run-agent-turn-$2; P=$4
+D=$HOME/$1; T=$D/t/$2; R=$D/runner; N=run-agent-turn-$2; P=$4; K=
 # A browser turn: $5 the tab, $6 the WireGuard profile.
+# stdout carries only the evidence tar. When this script exits, whatever the outcome, it stops its runner if still up
+# and waits for it to exit, sends the evidence there is, and deletes the run dir (the private input disk with the
+# credential and the tab, ~9 GiB of VM disks), the pool links and, once past the checks below, the tab.
+exec 3>&1 1>&2
+trap 'set +e; pkill -f "hvf-v3 $T/out"; while pgrep -f "hvf-v3 $T/out" >/dev/null; do sleep 1; done
+[ ! -d "$T/out" ] || tar -czh --exclude "*.staged" --exclude scratch.img -C "$T" out stdout.txt stderr.txt session.json -C "$D" workload/compose-manifest.json runner/enrollment >&3
+rm -rf "$T" ${K:+"$K"}; for p in $P; do rm -f "$HOME/$p/$N"; done' EXIT
 [ "$(df -k "$D" | tail -1 | awk '{print $4}')" -gt 12582912 ] || { echo 'the Mac needs 12 GiB free' >&2; exit 3; }
 # Other runner VMs (the Layover guests, the pools) may run; refuse only another turn.
 ! pgrep -f "$D/t/.*/session.json" >/dev/null || { echo 'another agent turn is running on the Mac' >&2; exit 3; }
 [ -z "${5:-}" ] || [ -f "$HOME/$5" ] || { echo "no tab at ~/$5: send it with teleport.py --emit" >&2; exit 3; }
-# inputs.img holds the credential and the tab, tree.tar a view's recording; they and the tab file are deleted after
-# the one run, whatever the outcome.
-trap 'rm -f "$T/inputs.img" "$T/tree.tar" ${5:+"$HOME/$5"}; for p in $P; do rm -f "$HOME/$p/$N"; done' EXIT
+K=${5:+$HOME/$5}
 cd "$T"
 python3 -I -B helpers/export_subscription.py --source "$HOME/$3" --emit-credential-stdout | \
   python3 -I -B helpers/private_inputs.py $D/workload/compose-manifest.json inputs.img request.json tree.tar ${5:+"$HOME/$5" "$HOME/$6"}
@@ -195,25 +200,33 @@ def mac(request, tree, out, kind, tab=None):
     run_id = uuid.uuid4().hex[:12]
     t = f'{MAC_DIR}/t/{run_id}'
     ssh(MAC, f'mkdir -m700 -p {t} && tar -x -C {t}', input=bundle(request, tree))
-    try:
-        browser = f' {TAB.format(tab)} {WG_PROFILE}' if tab else ''
-        ssh(MAC, f'bash -s {MAC_DIR} {run_id} {CREDENTIAL} "{" ".join(POOLS)}"{browser}', input=MAC_RUN.encode())
-    finally:
-        ssh(MAC, f'rm -f {t}/workload.img')
-    try:
-        # The VM has exited once open -W returns; its staged disks and 4 GiB scratch stay behind.
-        pulled = ssh(MAC, f'tar -czh --exclude "*.staged" --exclude scratch.img -C {t} out stdout.txt stderr.txt session.json '
-                          f'-C ../.. workload/compose-manifest.json runner/enrollment', capture_output=True).stdout
-    finally:
-        ssh(MAC, f'rm -rf {t}')
-    with tarfile.open(fileobj=io.BytesIO(pulled)) as tar:
-        tar.extractall(out, filter='data')
+    browser = f' {TAB.format(tab)} {WG_PROFILE}' if tab else ''
+    p = subprocess.run(['ssh', MAC, f'bash -s {MAC_DIR} {run_id} {CREDENTIAL} "{" ".join(POOLS)}"{browser}'],
+                       input=MAC_RUN.encode(), stdout=subprocess.PIPE)
+    if p.stdout:
+        with tarfile.open(fileobj=io.BytesIO(p.stdout)) as tar:
+            tar.extractall(out, filter='data')
+    residue(t, run_id, out)
+    p.check_returncode()
     (out/'result').mkdir()
     subprocess.run(['/sbin/debugfs', '-R', f'rdump / {out/"result"}', str(out/'out/result.img')], check=True, capture_output=True)
     subprocess.run(['gzip', str(out/'out/result.img')], check=True)
     shutil.copytree(out/'result'/SELECTOR/'outputs/artifacts', out/'artifacts')
     return turn.from_guest_attest((out/'artifacts/attestation').read_bytes(), request, out/'artifacts', out/'out',
                                   out/'runner/enrollment', CDHASH, OS_IMAGE, MANIFEST)
+
+
+def residue(t, run_id, out):
+    """Check that the run left nothing on the Mac: no run dir, none of the paths the runner reports as possible residue
+    (its own report always reads deferred-unconfirmed), no pool links and no process of the run. Writes out/residue.json."""
+    err = out/'stderr.txt'
+    report = [json.loads(l) for l in err.read_text().splitlines() if 'dsmack-host-residue' in l] if err.exists() else []
+    paths = [t, *(x for r in report for x in r['possible_paths']), *(f'{pool}/run-agent-turn-{run_id}' for pool in POOLS)]
+    # The bracket keeps pgrep from matching this command's own shell.
+    ssh(MAC, ' && '.join(f'test ! -e {x} -a ! -L {x}' for x in map(shlex.quote, paths)) + f' && ! pgrep -f "[/]t/{run_id}/"')
+    (out/'residue.json').write_text(json.dumps({'schema': 'dsmack-agent-residue/1', 'checked_absent': paths,
+                                                'no_process': f'/t/{run_id}/', 'residue_free_confirmed': True}, indent=2))
+
 
 
 def tar(files, **kw):

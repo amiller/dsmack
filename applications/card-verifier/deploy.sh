@@ -8,4 +8,4 @@ commit=$(git rev-parse HEAD) out=$(mktemp -d)
 git archive HEAD verify.mjs attest.mjs README.md cards site | tar -x -C "$out"
 echo '<!doctype html><meta http-equiv="refresh" content="0; url=site/"><a href="site/">Card verifier</a>' > "$out/index.html"
 printf '{"commit":"%s","built_at":"%s"}\n' "$commit" "$(date -u +%FT%TZ)" > "$out/site/build.json"
-npx -y wrangler@4 deploy --assets "$out" --name dsmack-verify --compatibility-date 2026-12-01
+cd "$out" && npx -y wrangler@4 deploy --assets . --name dsmack-verify --compatibility-date 2026-12-01

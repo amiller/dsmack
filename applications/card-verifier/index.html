@@ -43,18 +43,18 @@ li{margin:4px 0}table{border-collapse:collapse;font-size:13px}td{padding:2px 8px
 <button id="tar">Download discussion bundle</button>
 </main>
 <script type="module">
-import { verifyCard, text, discuss, manifestLines, preview, RPC } from "./verify.mjs";
+import { verifyCard, text, discuss, manifestLines, preview } from "./verify.mjs";
 const name = location.hash.slice(1) || "bounty-payee", base = new URL(`./cards/${name}/`, location.href);
-const rpc = new URLSearchParams(location.search).get("rpc") ?? RPC;
+const rpcs = new URLSearchParams(location.search).getAll("rpc");
 const get = async (p) => { const r = await fetch(new URL(p, base)); if (!r.ok) throw new Error(`${p}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
 const $ = (i) => document.getElementById(i), el = (tag, txt, attrs = {}) => Object.assign(document.createElement(tag), { textContent: txt ?? "" }, attrs);
 const link = (txt, href) => href ? el("a", txt, { href }) : el("span", txt);
-const r = await verifyCard(get, { rpc }).catch((e) => { $("status").textContent = `Card "${name}" could not be verified: ${e.message || e}`; throw e; });
-document.title = `Card: ${r.card.title}`;
-$("status").textContent = `Card "${name}" (title from card.json, not checked): ${r.card.title}`;
+const r = await verifyCard(get, { rpcs }).catch((e) => { $("status").textContent = `Card "${name}" could not be verified: ${e.message || e}`; throw e; });
+document.title = `Card: ${r.request.prompt.slice(0, 80)}`;
+$("status").textContent = `Card "${name}". Question: ${r.request.prompt.split("\n")[0]}`;
 $("head").textContent = `${r.request.agent.model} answered "${r.verdict.answer}" in ${r.verdict.run_answers.filter((x) => x === r.verdict.answer).length} of ${r.request.runs} runs; ${r.counts.passed} checks passed, ${r.counts.failed} failed`;
 $("claim").textContent = r.claim;
-$("meta").textContent = `Registry state read at Base Sepolia block ${r.block.number}${r.block.time ? ` (${new Date(r.block.time * 1000).toISOString()})` : ""} over ${r.rpc}. ${r.counts.stated} layers state facts and are not counted as checks.`;
+$("meta").textContent = `Registry state read at Base Sepolia block ${r.block.number}${r.block.time ? ` (${new Date(r.block.time * 1000).toISOString()})` : ""} over ${r.rpcs.join(", ")}, which must agree. ${r.counts.stated} layers state facts and are not counted as checks.`;
 $("prompt-h").textContent = `Prompt the agent was given: request.prompt plus find.py's suffix at ${r.prompt.commit.slice(0, 7)}`;
 $("prompt-note").append("The suffix is find.py ", link("prompt()", r.prompt.href), ` as of ${r.prompt.commit.slice(0, 7)}, the commit that pinned this workload. The transcripts do not record the prompt, and the find.py inside the agent image cannot yet be rebuilt from public sources.`);
 $("prompt").textContent = r.prompt.text;

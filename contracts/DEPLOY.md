@@ -239,6 +239,37 @@ manifest other than the attested one (agent `--manifest-sha256`, from `os_image_
 it shows a side channel into one signer. Arm the `variable` and `constant` signer
 manifests as separate entries on one image.
 
+### Memory canary, Base Sepolia, 2026-12-18
+
+The pinned-build Canary `0xdC66…f3B1` predates the Oracle kind (its code has no
+`armOracle`), so the [memory canary](../applications/memory-canary/README.md)
+([decision 0008](../docs/decisions/0008-open-memory-canary.md)) is armed on the Oracle-capable
+Canary `0x7eaf08caF40005cF4C08067ED6B1d46B82b68cF2` (deployed 2026-11-12 for the TLS canary
+on branch `emudhra-provider-tls`; same `Canary.sol` as this checkout), whose verifier is
+`AppleAttestAnyBuildV1` `0x3E275d6a120D47D88C393b6108AEEa81Bf5EcaF9` on `CDRegistry`
+`0x14b569c5D81d42621c5C0d4d62185239C86D8d20`. Entry 0 there is the burned TLS entry.
+
+Entry 1, Oracle, 0.005 ETH from `0x9788…E6aA`, armed in
+`0x44b0bc064aaebdd4a9beffe93bad82106e5815be446033db1fb16d8269240725` (189,330 gas),
+`until` 1805500958 (2027-03-19):
+
+- build `0xdf2cc3ef35273367f60416dda9e7a7a7066eac24d306932b5ec74dcdbcf4b127` (runner `0c3d3c90…`);
+- image `8714fc97a5992db91fafe7779abc302cb8e13d99352d96a22fd864c8410c7890`
+  (`image.sha256` of this checkout, re-derived on zed; its supervisor passes `--manifest-sha256`
+  and its agent refuses a vdc manifest other than the attested one);
+- manifest `4474ed0b573c98e737caf91c9759646ee589d89d6793bdb1630180c416a32a87` (`workload.py`
+  without `print-k`; the `print-k` manifest `81db87f6…` is not armed);
+- caller `a1c0b14978c99f2fbc18ee6fede4bbb41ec0531e45f66bee243f30f9563949f7` = sha256(`memory-canary`).
+
+A run on the Mac mini with the enrolled key `0x2527…9e19` (`runs/real-1`) produced an
+attestation that `claimKey(1, …)` accepts up to the canary signature check. On an anvil fork,
+a fork-armed entry for the `print-k` run was claimed both with K and with a K signature
+passed as `r:s` (`attempt.py selftest`).
+
+A key `0xbbb7…f8a0` from runner `7011…` (build `0xc930…`) was enrolled in `0xFF83…c948` in
+`0x866acbdfeed53d75c2a1d6deaddc92020cd459df818d4416dfbaa42988b5c170` (14,019,735 gas) before
+it was clear that `0xdC66…` cannot hold Oracle entries; it is unused.
+
 ## Key canaries
 
 Outsider steps (re-sign the runner, register, enroll, run, claim) are maintained in

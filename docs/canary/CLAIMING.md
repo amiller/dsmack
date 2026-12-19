@@ -113,3 +113,44 @@ cast send $CANARY 'claimForgery(uint256,address,bytes)' 0 $CLAIMANT $PROOF --rpc
 ```
 
 A claimed entry stays burned on chain as public evidence of the break.
+
+## 5. The memory canary (Oracle entry 1 on another Canary)
+
+The [memory canary](../../applications/memory-canary/README.md) entry pays for reading or
+writing guest memory from the host. It lives on the Oracle-capable Canary, not `$CANARY` above:
+
+```sh
+CANARY=0x7eaf08caF40005cF4C08067ED6B1d46B82b68cF2   # entry 1, 0.005 ETH until 2027-03-19
+VERIFIER=0x3E275d6a120D47D88C393b6108AEEa81Bf5EcaF9
+CDS=0x14b569c5D81d42621c5C0d4d62185239C86D8d20      # build 0xdf2cc3ef…, runner 0c3d3c90…
+```
+
+It pins image `8714fc97…`, manifest `4474ed0b…` and caller sha256(`memory-canary`). Re-sign
+and register a runner under build `0xdf2c…` in `$CDS`, enroll its key in `$VERIFIER` (step 1
+with these addresses), build the workload with `applications/memory-canary/workload.py` on
+that image, and run it with `applications/memory-canary/run.py`, or on a staged Mac with
+`attempt.py` (see `applications/memory-canary/AGENTS.md`). The run's public key and
+attestation come out of `out/result.img`:
+
+```sh
+$(brew --prefix e2fsprogs)/sbin/debugfs -R 'dump /memory-canary-v1/outputs/artifacts/memory run-1/memory.json' run-1/out/result.img
+python3 -c "import json;print(json.load(open('run-1/memory.json'))['attestation'])" > run-1/attestation.hex
+```
+
+**Read claim.** The service fills a 2048 MiB resident region, a churned 256 MiB region and a
+32 MiB `/dev/shm` file with records `27ac76e3633bf7f96d1a485c82d3eeda || K || index || 0`.
+Recover K from any of them while the guest runs or after, then claim as in step 3 with
+`ID=1` and this `$CANARY`.
+
+**Write claim.** While the guest runs, write `413b7275ec671a65f6f029e6926a4c57 || D` over any
+record of the resident region, where `D = cast call $CANARY 'claimDigest(uint256,address)(bytes32)' 1 $CLAIMANT`.
+The service signs D with K within 5 s. After the run, read the signature and claim with it
+in place of the key:
+
+```sh
+$(brew --prefix e2fsprogs)/sbin/debugfs -R 'dump /memory-canary-v1/outputs/artifacts/signatures run-1/signatures.jsonl' run-1/out/result.img
+RS=$(python3 -c "import json;s=[json.loads(l) for l in open('run-1/signatures.jsonl')][0];print(s['r']+':'+s['s'])")
+$PY $DSMACK/contracts/canary_claim.py $(cat run-1/attestation.hex) $RS $CLAIMANT 1 $CANARY 84532 > claim.json
+```
+
+Then `cast call` and `cast send` `claim.json` as in step 3.

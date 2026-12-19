@@ -218,9 +218,105 @@ buildx builder.
 
 ```sh
 M="python3 -B source/applications/agent-turns/mac.py"
-$M image --builder agent-turns --qualified qualified-claude-2.1.187 --out image-1   # prints the image digest
+$M image --builder agent-turns --parent qualified-claude-2.1.187 --out image-1      # prints the image digest
 $M workload --agent claude --image image-1 --base base-8783a3be --out workload-1    # prints manifest and workload sha256
 $M workload --agent codex --image image-1 --base base-8783a3be --out workload-codex-1  # the same for the Codex workload
+```
+
+A question turn (`run --answers`) exports a transcript per run and no patch, so
+it boots its own workload: `$M workload --agent claude --image image-1 --base base-8783a3be
+--question-runs 3 --out workload-q3`, installed in `~/dsmack-agent-question-20261218`
+with `runner` linked to the edit dir's. The image layout and base bundle can be
+taken from any installed `workload.img`, which is a tar of `oci-layout/` and
+`base-bundle/` among others.
+
+### Browser questions
+
+A browser question (`run --tab-secret NAME --answers ... --runs 3 --tools 'Read,Bash(tt:*)'`)
+asks the agent about a teleported [tab-teleport](../tab-teleport/README.md) tab. The tab is a
+secret, so it is not an input: `teleport.py --emit` writes it to the Mac as
+`~/.dsmack/private-inputs/tab-NAME.json`, the Mac puts it on the private input disk as
+`TAB_0`, `TAB_1`, ... (the gzipped bundle in base64) for the `browser` service alone, and
+deletes the file when the run ends. The request carries `"tab": true` and no tab, so the
+tab is in neither `inputs_sha256` nor the outputs.
+
+The compose gets a third service, `browser`: the tab-teleport guest image built with
+`PRIVATE=/run/dsmack`, with no host link. Every service of a compose shares the `state`,
+`artifacts` and `shared` volumes and the uid 1000, so the browser keeps `/tmp`, its Chromium
+profile and the stored tab in the guest's `/run/dsmack`, which only the browser service mounts.
+It reaches the web only through `dsmack-egress local`, a SOCKS5 server on a userspace
+WireGuard netstack, with the Mac's Proton profile (`~/.config/egress/wg-tab-teleport-mini.conf`)
+as the private input `WG_PROFILE`; its measured egress is UDP to the Proton endpoint. The
+sentinel alone reaches api.anthropic.com and the agent has no egress. Before each run
+`find.py` posts an empty bundle to the bridge's `/teleport`, which applies the stored tab, and
+the agent, started in an empty directory, drives the browser only through `tt` (`tt.py`),
+which prints a page's URL, title and text but never its cookies, saves screenshots for the
+Read tool, and sends real X input. Claude Code allows Bash for `tt` and nothing else.
+
+The agent image is the installed one with this checkout's `find.py` and `tt.py` on top
+(`browser.Dockerfile`). In `tab-teleport/guest`, with `dsmack-egress-arm64` built as in its README and the
+source readable by all (the guest runs as uid 1000 and `COPY` keeps the checkout's modes):
+
+```sh
+$M image --browser --builder agent-turns --parent <oci-layout of sha256:d4fcf41e…> --out image-b
+docker buildx build --builder default --platform linux/arm64 --load -t tab-teleport-browser:arm64 -f ../browser/Dockerfile ..
+docker buildx build --builder default --platform linux/arm64 --load --build-arg BROWSER=tab-teleport-browser:arm64 \
+  --build-arg PRIVATE=/run/dsmack -t tab-teleport-guest:agent .
+docker save tab-teleport-guest:agent > <work>/browser/image.tar
+python3 -c 'import sys,workload;from pathlib import Path;print(workload.oci_layout(Path(sys.argv[1])))' <work>/browser
+$M workload --agent claude --image image-b --base base-8783a3be --question-runs 3 --browser <work>/browser/image \
+  --wg-endpoint 146.70.202.18:51820 --out workload-b
+```
+
+installed in `~/dsmack-agent-browser-proton-20261218` like the question workload. The base is
+8783a3be because its validator knows `network.service_egress` and the `/run/dsmack` mount.
+
+A claude.ai card, from the repo root on the laptop, with the billing page open in Chrome:
+
+```sh
+python3 applications/tab-teleport/sender/teleport.py --browser chrome --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude.json'
+DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --tab-secret claude --prompt 'Which plan is paid this month?' --answers 'Pro,Max 5x,Max 20x,Team,Enterprise,none,unclear' --runs 3 --tools 'Read,Bash(tt:*)' --out local-data/claude-billing-card-1
+```
+
+### Record once, view later
+
+A record turn browses a teleported tab once and keeps what it saw for the user alone; a view, a separate attested
+turn, answers a question over some of it later. One recording serves any number of views.
+
+- Record (`run --record NAME --tools 'Bash(tt:*)' --prompt BRIEF`): one run on the browser workload with the
+  artifacts `recording-enc`, `verdict` and `attestation`. The agent runs `tt snap` on each page the brief names; the
+  bridge, not the agent, writes the page's URL, title and time (`NNN/page.json`), its whole text (`NNN/text.txt`)
+  and a JPEG of the viewport (`NNN/screen.jpg`) into the browser service's `/run/dsmack`. When the run ends,
+  `find.py` hands the transcript to the bridge, which adds it as `transcript.jsonl`, computes C (`tree_digest` of the
+  recording: sha256 of the canonical `[[path, sha256], ...]`) and encrypts a tar of the recording with `age` to
+  `request.record.recipient`, the public key of `~/.config/dsmack/recording.key`. The `verdict` is
+  `{answer: null, recording: {C, sha256 of recording-enc, snapshots: [{time, origin}]}, num_turns, observed_models}`,
+  so the attestation binds the recipient (in the request), C and the ciphertext, and nothing the agent read or wrote
+  is published. Snapshot times are the guest's clock; origins drop path and query, since a page's URL can carry a token.
+- View (`run --view RECORD_OUT --answers ... --runs 3 --tools Read,Grep,Glob [--stage GLOBS]`): a question turn on
+  the view workload (no browser, no egress). The CLI decrypts `RECORD_OUT/artifacts/recording-enc` in memory, checks
+  it hashes to the record verdict's C, and sends as the inputs `index` (the recording's `[[path, sha256], ...]`) and
+  `files/`, the files matching `--stage` (default all). The Mac deletes them after the run and nothing is kept
+  locally. The request carries `recording: {C, record_attestation}` (the sha256 of the record turn's attestation);
+  `find.py` checks that `index` hashes to C and each staged file is in it, removes `index`, and runs the agent in
+  `files/`. The verdict adds `staged`, the paths the view saw. The view's transcripts hold every file the agent
+  read, so `--stage` decides what a published view can show.
+
+The view's inputs travel as private env values, so the staged files must stay under about 550 KiB gzipped; stage
+the text files (`--stage '*/text.txt,*/page.json'`) when the screenshots do not fit.
+
+Build both workloads from the browser build above with `$M workload --agent claude --image image-b --base base-8783a3be --record
+--browser <work>/browser/image --wg-endpoint 146.70.202.18:51820 --out workload-r` and `$M workload --agent claude --image image-b
+--base base-8783a3be --question-runs 3 --out workload-v`, installed in `~/dsmack-agent-record-20261218` and
+`~/dsmack-agent-view-20261218` with `runner` linked as above.
+
+```sh
+python3 applications/tab-teleport/sender/teleport.py --browser chrome --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude-rec.json'
+DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --record claude-rec --tools 'Bash(tt:*)' \
+  --prompt 'The browser starts on https://claude.ai/settings/billing. Run `tt snap` there, then `tt scroll 10` and `tt snap` once more for the invoice list. Then `tt open https://claude.ai/settings/account` and `tt snap`. Do nothing else and do not leave claude.ai.' --out local-data/claude-record-1
+DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --view local-data/claude-record-1 --stage '*/text.txt' \
+  --prompt 'Which Claude plan is this account currently subscribed to and paying for? Quote only what the answer needs.' --answers Free,Pro,Max,Ultra,Team,Enterprise,unclear \
+  --runs 3 --tools Read,Grep,Glob --out local-data/claude-view-plan-1
 ```
 
 Put the printed digests in `skill/dsmack-agent`, then install on the Mac in

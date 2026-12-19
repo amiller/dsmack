@@ -25,18 +25,23 @@ if mode == 'direct-oauth':
     assert os.environ['HTTPS_PROXY'] == 'http://192.0.2.3:18443'
     assert 'ANTHROPIC_AUTH_TOKEN' not in os.environ
 model = 'claude-other' if mode == 'swap' else sys.argv[sys.argv.index('--model') + 1]
-tool = {'bash': 'Bash', 'edit': 'Edit'}.get(mode, 'Grep')
+tool = {'bash': 'Bash', 'browser': 'Bash', 'record': 'Bash', 'edit': 'Edit'}.get(mode, 'Grep')
+if mode == 'browser':
+    tools, allowed = sys.argv[sys.argv.index('--tools') + 1], sys.argv[sys.argv.index('--allowedTools') + 1]
+    assert (tools, allowed) == ('Read,Bash', 'Read,Bash(tt:*)'), (tools, allowed)
 if mode == 'edit':
     with open('src/a.py') as f: text = f.read()
     with open('src/a.py', 'w') as f: f.write(text.replace('return 1', 'return 2'))
     with open('NOTES.md', 'w') as f: f.write('f returns 2\\n')
+if mode == 'record':
+    assert sys.argv[sys.argv.index('--allowedTools') + 1] == 'Bash(tt:*)'
 line = 99 if mode == 'badline' else 2
-verdict = {'answer': 'yes', 'rationale': 'checked', 'citations': [{'path': 'src/a.py', 'line': line}]}
+verdict = {'answer': 'yes', 'rationale': 'checked', 'citations': [] if mode == 'browser' else [{'path': 'src/a.py', 'line': line}]}
 for event in [{'type': 'system', 'subtype': 'init', 'model': model},
               {'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'tool_use', 'name': tool}]}},
               {'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'text', 'text': 'x'}]}},
               {'type': 'result', 'subtype': 'success', 'is_error': False, 'num_turns': 2,
-               'result': json.dumps(verdict)}]:
+               'result': ('Seen.\\n\\n' if mode == 'browser' else '') + json.dumps(verdict)}]:
     print(json.dumps(event))
 '''
 
@@ -69,6 +74,12 @@ class FindTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.tmp/'out-ok').iterdir()),
                          sorted(['verdict'] + [f'run-{n}-{k}' for n in (1, 2, 3) for k in ('transcript', 'verdict')]))
 
+    def test_bound_block_passes_through(self):
+        # dsmack-agent run adds bound_block to every request. This is HEAD's find.py; the pinned workloads' find.py
+        # (1d669ef, 4386846, 45b14ac) has the same run() checks, none on unknown request keys.
+        self.spec['bound_block'] = {'number': 1, 'hash': '0x' + '00'*32}
+        self.assertEqual(self.run_mode('ok')['answer'], 'yes')
+
     def test_cli_uses_oauth_mode_through_local_sentinel(self):
         self.assertEqual(self.run_mode('oauth')['answer'], 'yes')
 
@@ -90,6 +101,57 @@ class FindTest(unittest.TestCase):
         subprocess.run(['git', 'apply', str(out/'patch')], cwd=local, check=True)
         self.assertEqual((local/'src'/'a.py').read_text(), 'def f():\n    return 2\n')
         self.assertEqual((local/'NOTES.md').read_text(), 'f returns 2\n')
+
+    def test_browser_turn_teleports_each_run_and_allows_only_tt(self):
+        self.spec['tab'] = True
+        self.spec['agent']['tools'] = ['Read', find.BROWSER_TOOL]
+        with mock.patch.object(find, 'teleport') as teleport:
+            self.assertEqual(self.run_mode('browser')['run_answers'], ['yes']*3)
+        self.assertEqual(teleport.call_args_list, [mock.call()]*3)
+
+    def test_record_turn_publishes_only_c_and_origins(self):
+        for key in ('answers', 'runs', 'aggregate'):
+            del self.spec[key]
+        self.spec |= {'tab': True, 'record': {'recipient': 'age1x'}}
+        self.spec['agent']['tools'] = [find.BROWSER_TOOL]
+        sealed = {'C': 'c'*64, 'enc': 'ZW5j', 'snapshots': [{'time': 't', 'url': 'https://claude.ai/settings/billing?x=1'}]}
+        import tt
+        with mock.patch.object(find, 'teleport'), mock.patch.object(tt, 'post', return_value=sealed) as post:
+            verdict = self.run_mode('record')
+        self.assertEqual(post.call_args.args[1]['recipient'], 'age1x')
+        self.assertIn(b'"type": "result"', __import__('base64').b64decode(post.call_args.args[1]['transcript']))
+        self.assertEqual(verdict['recording'], {'C': 'c'*64, 'sha256': find.sha(b'enc'),
+                                                'snapshots': [{'time': 't', 'origin': 'https://claude.ai'}]})
+        self.assertEqual(sorted(p.name for p in (self.tmp/'out-record').iterdir()), ['recording-enc', 'verdict'])
+
+    def view_inputs(self, staged):
+        rows = [['001/text.txt', find.sha(b'alice\n')], ['src/a.py', find.file_sha(self.inputs/'src'/'a.py')]]
+        shutil.move(self.inputs/'src', self.tmp/'src')
+        (self.inputs/'files').mkdir()
+        if 'src' in staged:
+            shutil.move(self.tmp/'src', self.inputs/'files'/'src')
+        (self.inputs/'index').write_bytes(find.canonical(rows))
+        self.spec |= {'recording': {'C': find.sha(find.canonical(rows)), 'record_attestation': '0'*64},
+                      'inputs_sha256': find.tree_digest(self.inputs)}
+
+    def test_view_sees_only_staged_files_of_c(self):
+        self.view_inputs(['src'])
+        verdict = self.run_mode('ok')
+        self.assertEqual((verdict['answer'], verdict['staged']), ('yes', ['src/a.py']))
+        self.assertFalse((self.inputs/'index').exists())
+
+    def test_view_of_another_recording_refused(self):
+        self.view_inputs(['src'])
+        self.spec['recording']['C'] = '1'*64
+        with self.assertRaisesRegex(ValueError, 'index is not C'):
+            self.run_mode('ok')
+
+    def test_view_file_outside_recording_refused(self):
+        self.view_inputs(['src'])
+        (self.inputs/'files'/'extra.txt').write_text('x')
+        self.spec['inputs_sha256'] = find.tree_digest(self.inputs)
+        with self.assertRaisesRegex(ValueError, 'not in the recording'):
+            self.run_mode('ok')
 
     def test_substituted_model_refused(self):
         with self.assertRaisesRegex(ValueError, 'model mismatch'):

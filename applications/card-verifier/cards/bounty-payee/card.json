@@ -1,0 +1,22 @@
+{
+  "card": "dsmack.agent-check/2",
+  "source": {
+    "repo": "amiller/dsmack",
+    "branch": "p2p-bounty",
+    "commit": "909eecf563146780885f7f9aa6ebe9de02ed1056"
+  },
+  "pins": {
+    "runner_cdhash": "0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f",
+    "os_image": "8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030",
+    "manifest": "a503c76072427c05cc7ba601d818ecef1e4dac4c5640029bd43140b4a177b1df"
+  },
+  "chain": {
+    "id": 84532,
+    "attest": "0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e",
+    "canary": "0x95afFDb230772F350dF71d1DF5597FCC69a690D3"
+  },
+  "evidence_block": {
+    "number": 73550505,
+    "hash": "0xcfb799a1fb07180c587b33f49f34265f4f41f2c76dec5d2b259194af762680ba"
+  }
+}

@@ -1,0 +1,7 @@
+services:
+  browser:
+    build: {context: ., dockerfile: browser/Dockerfile}
+    shm_size: 2gb
+    cap_add: [SYS_ADMIN]
+    environment: {VIEW: "${VIEW:-vnc}"}
+    ports: ["127.0.0.1:7901:7900", "127.0.0.1:6081:6080", "127.0.0.1:5901:5900"]

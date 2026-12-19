@@ -1,0 +1,7 @@
+{
+  "runner_cdhash": "0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f",
+  "os_image": "7c1ebf67bcc78f16cea9d729c6e636c10a814a3b5e89e3fa7528b5d59c16033c",
+  "manifest": "fd3a787659e8f773c02f2cc2b2af84061770e8c6642c80ae5865bca8ea6eda59",
+  "chain": {"name": "Base Sepolia", "rpc": "https://base-sepolia-rpc.publicnode.com",
+            "attest": "0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e"}
+}

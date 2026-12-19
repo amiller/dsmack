@@ -1,0 +1,21 @@
+{
+  "card": "dsmack.agent-check/2",
+  "source": {
+    "made_by": "https://github.com/amiller/dsmack/blob/53bee922629fbe15cd586ebd5b3cd0a85767751e/applications/tab-teleport/browser/fixture.py",
+    "note": "localhost:8000 is fixture.py inside the browser image; its page prints \"logged in as alice\" when the fixture tab's cookie and storage are present; ipinfo.io reports the browser's Proton exit IP"
+  },
+  "pins": {
+    "runner_cdhash": "0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f",
+    "os_image": "8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030",
+    "manifest": "da002885d458ed1616ea7d3ac18b191fc6c7839531e35601ccd058fed1a41428"
+  },
+  "chain": {
+    "id": 84532,
+    "attest": "0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e",
+    "canary": "0x95afFDb230772F350dF71d1DF5597FCC69a690D3"
+  },
+  "evidence_block": {
+    "number": 73624732,
+    "hash": "0x9c19c50bd7e4d17a760a91153e334e0fb1dcbbd79822312f0b108ca884fb6867"
+  }
+}

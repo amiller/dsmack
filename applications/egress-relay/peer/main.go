@@ -228,9 +228,41 @@ func recipient(addr, listen, keyFile, grantFile string, verifier []string) {
 	}
 }
 
+// local serves no-auth SOCKS5 on a loopback port, for a program in the same container, with the
+// WireGuard profile from WG_PROFILE (a private input).
+func local(listen string) {
+	raw := []byte(os.Getenv("WG_PROFILE"))
+	must(os.Unsetenv("WG_PROFILE"))
+	if len(raw) == 0 {
+		log.Fatal("WG_PROFILE is empty")
+	}
+	host, _, err := net.SplitHostPort(listen)
+	must(err)
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		log.Fatal("local listener must be a loopback IP")
+	}
+	stack, closeWG, err := uplink(raw)
+	must(err)
+	defer closeWG()
+	l, err := net.Listen("tcp", listen)
+	must(err)
+	fmt.Printf("SOCKS listening %s\n", l.Addr())
+	for {
+		c, err := l.Accept()
+		must(err)
+		go func() {
+			if err := socks(c.(*net.TCPConn), stack.DialContext); err != nil {
+				log.Printf("SOCKS: %v", err)
+			}
+		}()
+	}
+}
+
 func main() {
 	a := os.Args[1:]
 	switch {
+	case len(a) == 2 && a[0] == "local":
+		local(a[1])
 	case len(a) == 6 && a[0] == "serve":
 		seconds, err := strconv.Atoi(a[2])
 		must(err)
@@ -280,7 +312,7 @@ func main() {
 		defer h.Close()
 		fmt.Println(h.ID())
 	default:
-		log.Fatal("usage: serve <relay> <seconds> <task> <policy url> <broker key hex> | recipient <circuit> <loopback:port> <client key> <grant file> <verifier cmd...> | receipt <circuit> <client key> <out> <verifier cmd...> | keygen <file> | id <key file>")
+		log.Fatal("usage: local <loopback:port> | serve <relay> <seconds> <task> <policy url> <broker key hex> | recipient <circuit> <loopback:port> <client key> <grant file> <verifier cmd...> | receipt <circuit> <client key> <out> <verifier cmd...> | keygen <file> | id <key file>")
 	}
 }
 

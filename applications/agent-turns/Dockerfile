@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
-# Build on the operator host from the repository root (mac.py image). QUALIFIED_CLAUDE_REPOSITORY names the qualified
+# Build on the operator host from the repository root (mac.py image). PARENT_REPOSITORY names the qualified
 # source image, which the build reads from a local OCI layout.
-ARG QUALIFIED_CLAUDE_REPOSITORY
-FROM --platform=linux/arm64 ${QUALIFIED_CLAUDE_REPOSITORY}@sha256:dedc08251681f537d3c4fc8d3e9a3bc70f666bf979946e6daadee35178f0c418 AS parent
+ARG PARENT_REPOSITORY
+FROM --platform=linux/arm64 ${PARENT_REPOSITORY}@sha256:dedc08251681f537d3c4fc8d3e9a3bc70f666bf979946e6daadee35178f0c418 AS parent
 
 # codex-cli 0.177.4 for Linux arm64 from npm: the CLI and the helpers its package ships beside it.
 FROM parent AS codex

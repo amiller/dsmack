@@ -13,6 +13,8 @@ const WORKLOADS = {
   a503c76072427c05cc7ba601d818ecef1e4dac4c5640029bd43140b4a177b1df: { commit: "43868464c201c7443c914f88694a5ef385113e04", line: 75 },
   b94885c2d579b9c40373ca28388d647eadc76517d4ca4a9da8dd576a94558285: { commit: "45b14acb71a8052fcd3c008db2c4e4a4332ee329", line: 81 },
   "9bb8e2c572c612cc7ef2a19a3e732d31d91f2c41bf23b0dc0e1ac3e7772c79d0": { commit: "1ea83b4bbdc11c9f5898059c5612e1b370be4a40", line: 81 },
+  a9fb55c9224cdb866ce1021faf82a67997b88e3198f3e6f0ef7d7e62b3535386: { commit: "53bee922629fbe15cd586ebd5b3cd0a85767751e", line: 97 },
+  a2053d402adc8a0d82746dc11a91242f63f78da0a9e22c4929fa49aa46017751: { commit: "53bee922629fbe15cd586ebd5b3cd0a85767751e", line: 81 },
 };
 const AGENT_DOCKERFILE = blob("main", "applications/agent-turns/Dockerfile");
 const FIND_PY = "/opt/agent-turns/find.py", LAUNCH_DOMAIN = "dsmack.appattest.assertion/4";

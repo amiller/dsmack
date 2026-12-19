@@ -77,7 +77,7 @@ docker pull socrates1024/dsmack-agent-turns@sha256:ada98efeaed62b3b498a77631d36f
 - Used by record-fixture, record-fixture-2, view-fixture-country and view-fixture-user.
 - Built with `applications/agent-turns/browser.Dockerfile` FROM the bounty-payee agent image.
 - `/opt/agent-turns/find.py` (sha256 ffc5a8557a913c4e934b6cb8047188450190346424fdc2ddfe0420fb966dff75, git blob
-  2dc0aa9) and `tt.py` (git blob 736687f) are byte-identical to `applications/agent-turns` at 53bee92, the commit
+  2dc0aa9) and `tt.py` (git blob 736687f) are byte-identical to `applications/agent-turns` at 5108847, the commit
   that pinned both workloads.
 
 ## Browser image of the record cards before line ranges (workload da002885)
@@ -88,7 +88,7 @@ docker pull socrates1024/dsmack-tab-teleport-browser@sha256:e68aaf48960b6b6532c5
 
 - `/opt/bridge.py` (sha256 7efd974f256972545be4497b4b5c70288251c47b64be6fe43fd52bd5e00676f1, git blob e3131f1),
   `fixture.py`, `start.sh`, `guest.sh`, `link.py`, the Chromium policies and `/opt/ext` (manifest.json as above) are
-  byte-identical to `applications/tab-teleport` at 53bee92.
+  byte-identical to `applications/tab-teleport` at 5108847.
 
 ## Agent image of the line-range record and view cards (workloads 5fa402db and ab8e877f)
 
@@ -96,12 +96,12 @@ docker pull socrates1024/dsmack-tab-teleport-browser@sha256:e68aaf48960b6b6532c5
 docker pull socrates1024/dsmack-agent-turns@sha256:5753555bd81344489837b66d17ce519a54b7f68a051c30c9f25f17ee7f6b0170
 ```
 
-- Used by record-fixture-lines, view-fixture-fill, view-fixture-no-fill, view-fixture-payment and
-  view-fixture-line-user.
+- Used by record-fixture-lines, view-fixture-fill, view-fixture-no-fill, view-fixture-payment,
+  view-fixture-line-user and the record card inside view-fixture-line-cite.
 - Built with `applications/agent-turns/browser.Dockerfile` FROM the bounty-payee agent image.
 - `/opt/agent-turns/find.py` (sha256 496c2df26816902cd022af5f7d5f3b818a2f98c1ebaf107919715d53106f45f0, git blob
-  7763754) and `tt.py` (git blob 736687f) are byte-identical to `applications/agent-turns` at b583624, the commit that
-  pinned both workloads.
+  7763754) and `tt.py` (git blob 736687f) are byte-identical to `applications/agent-turns` at 23ef94b, the commit that
+  pinned both workloads (built from b583624).
 
 ## Browser image of the line-range record cards (workload 5fa402db)
 
@@ -111,7 +111,7 @@ docker pull socrates1024/dsmack-tab-teleport-browser@sha256:74bbde3cb3b562478bf5
 
 - `/opt/bridge.py` (sha256 dfcf353526fde521492b1c6c00397d9713180102d539f5f5ed4e9e40b902bc67, git blob 59398fe),
   which seals each page's lines.json and salts.json, `fixture.py`, `start.sh`, `guest.sh`, `link.py`, the Chromium
-  policies and `/opt/ext` (manifest.json as above) are byte-identical to `applications/tab-teleport` at b583624.
+  policies and `/opt/ext` (manifest.json as above) are byte-identical to `applications/tab-teleport` at 23ef94b.
 
 ## Agent image of the view-fixture-line-cite card (workload 24f776cd)
 
@@ -123,9 +123,9 @@ docker pull socrates1024/dsmack-agent-turns@sha256:9b4378dca08eda54fdb3602bba932
   and dashcam.py.
 - `/opt/agent-turns/find.py` (sha256 37c7786d2d62f6511f79895369ad65ddb8bf18c71afd2f232b4941ae18c34742, git blob
   e53b3c7), `tt.py` (git blob 736687f) and `dashcam/dashcam.py` (git blob 1fde4de) are byte-identical to
-  `applications/agent-turns` at 1d6d60a, the commit that pinned workload 24f776cd.
+  `applications/agent-turns` at 730ab6f, the commit that pinned workload 24f776cd.
 
-The three browser images above each hold `/usr/local/bin/dsmack-egress` sha256
+The browser images dfd217d6, e68aaf48 and 74bbde3c each hold `/usr/local/bin/dsmack-egress` sha256
 ad3bd2f11ea25d57e41b2d42c8bc9d6d68d535fd768a20a2a32c15002d2209ee, copied in by
 `applications/tab-teleport/guest/Dockerfile`.
 
@@ -146,7 +146,8 @@ docker pull socrates1024/dsmack-agent-turns@sha256:3806b3eabd7e5d033f5f19ae00635
 
 ## The parent image sha256:dedc0825
 
-Its own build is not public. Its layers are inside both agent images, and its config history lists the steps:
+Its own build is not public. Its layers are inside every agent image above except the Codex one, which holds the
+same files under other layer digests, and its config history lists the steps:
 the Node image steps (Node 22.23.4) on Debian bookworm, apt from snapshot.debian.org 20260721, then
 
 - `/usr/local/bin/claude`: Claude Code 2.1.187, an arm64 ELF, sha256

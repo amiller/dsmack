@@ -41,8 +41,9 @@ BASE_SEPOLIA_RPC = 'https://base-sepolia-rpc.publicnode.com'
 # agent image sha256:77211b38…, browser image sha256:dfd217d6…),
 # 'record' for a record turn (--record --browser, same endpoint) and 'view' for a 3-run view (--question-runs 3), both
 # on agent image sha256:ada98efe…; the record's browser image is sha256:e68aaf48….
-WORKLOADS = {None: ('dsmack-agent-turns-20261121', 'cd747238c3cfadbf9da00cce304c219f40d87fcacb80c6d49a2ca8e34104dcd4',
-                    '414aad9924caf6191623abd57fa23a423f8f36a66320064a01bc4158e4f5642b'),
+# 'codex' (mac.py workload --agent codex) is on sha256:80ff4aa3…, the image with codex-cli.
+WORKLOADS = {None: ('dsmack-agent-edit-20261219', 'bad6379a1c9769bf23033d1db4bbbb02c8312f1a9b471e99789909578e7fb568',
+                    'c29286a387d3a568f5c4d0475a323bf50ba91392b33d2c7c0257faca0a285841'),
              3: ('dsmack-agent-question-20261218', 'a503c76072427c05cc7ba601d818ecef1e4dac4c5640029bd43140b4a177b1df',
                  'c5821010669495c84fb269891098a55d771ac9036ae4404ad89be6bd30b9468b'),
              'browser': ('dsmack-agent-browser-proton-20261218', '9bb8e2c572c612cc7ef2a19a3e732d31d91f2c41bf23b0dc0e1ac3e7772c79d0',
@@ -50,7 +51,9 @@ WORKLOADS = {None: ('dsmack-agent-turns-20261121', 'cd747238c3cfadbf9da00cce304c
              'record': ('dsmack-agent-record-20261218', 'da002885d458ed1616ea7d3ac18b191fc6c7839531e35601ccd058fed1a41428',
                         '3d433c8b67ef58b11972f340d406bd4a51567825adb031aa9e63e58e5a833944'),
              'view': ('dsmack-agent-view-20261218', '5a020919d72364cb9cfe55ec84a5eb935cad9961bd5eb8fb3f0a336a4a3ff26c',
-                      '31cdad7397860b475ad33a8eec818afffae81f2fb818766ff14e068fe211d55c')}
+                      '31cdad7397860b475ad33a8eec818afffae81f2fb818766ff14e068fe211d55c'),
+             'codex': ('dsmack-agent-turns-codex-20261219', '6d4c7fbf1c12a7e13117f4eff8407fb5277810457561f719e4c2dba7a67d515f',
+                       '576514fb3dae1eb6362164d5e3d59c224f1308973a6a7eab798f40ccf4a2091e')}
 CDHASH = '0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f'
 OS_IMAGE = '8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030'
 # Each agent's workload selector and credential on the Mac: the one-year inference-only token from `claude setup-token`,
@@ -86,6 +89,7 @@ rm -rf "$T" ${K:+"$K"}; for p in $P; do rm -f "$HOME/$p/$N"; done' EXIT
 [ "$(df -k "$D" | tail -1 | awk '{print $4}')" -gt 12582912 ] || { echo 'the Mac needs 12 GiB free' >&2; exit 3; }
 # Other runner VMs (the Layover guests, the pools) may run; refuse only another turn.
 ! pgrep -f "$D/t/.*/session.json" >/dev/null || { echo 'another agent turn is running on the Mac' >&2; exit 3; }
+[ -f "$HOME/$3" ] || { echo "no credential at ~/$3 (README.md)" >&2; exit 3; }
 [ -z "${6:-}" ] || [ -f "$HOME/$6" ] || { echo "no tab at ~/$6: send it with teleport.py --emit" >&2; exit 3; }
 K=${6:+$HOME/$6}
 cd "$T"

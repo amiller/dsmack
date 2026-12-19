@@ -46,7 +46,7 @@ sandbox, and `settings` as `-c` overrides:
 ```json
 {"cli": "codex", "cli_version": "0.177.4",
  "cli_sha256": "8258eb0e4ebc1e36afd199f9f043b3b7c81fd3bbd164f497838d5a3c0566c8a5",
- "model": "gpt-6.2-sol", "sandbox": "danger-full-access", "wall_seconds": 170,
+ "model": "gpt-6.2-sol", "sandbox": "danger-full-access", "wall_seconds": 2000,
  "settings": {"web_search": "disabled"}, "count_reroutes": false}
 ```
 
@@ -160,7 +160,7 @@ compose, so the base image carries no provider code and needs no change for it.
 
 Per turn, the laptop sends the Mac `request.json`, `tree.tar` and three helpers
 from this checkout. The Mac pipes `~/.dsmack/private-inputs/claude-oauth-token`
-through `export_subscription.py` into `private_inputs.py`, which writes the
+through `export_subscription.py`, or `~/.dsmack/codex/auth.json` compacted, into `private_inputs.py`, which writes the
 private input disk: one runtime-input envelope with `TURN`, `TREE_*` and the
 sentinel endpoint (agent only), and the credential and a fresh sentinel token
 (sentinel only). They are env values rather than file slots because the
@@ -177,31 +177,29 @@ checks the snapshot against the request's `inputs_sha256`.
 
 Pins in `skill/dsmack-agent`: runner `CDHASH` `0c3d3c90…` (the Layover hosts'
 DsmackRunner, enrolled on the mini), base `OS_IMAGE` `8783a3be…` (the Layover
-guests' base), and per agent in `AGENTS` the `manifest` and `workload_sha256`
-from `mac.py workload` (Claude: image `sha256:d4fcf41e…`).
+guests' base), and per workload in `WORKLOADS` its Mac dir and the manifest and
+workload sha256 that `mac.py workload` prints.
 
 ### Run a Codex card
 
-Once, on the Mac, log in to ChatGPT for turns only, in a Codex home of its own.
-The sentinel may refresh this login's tokens inside a guest, and the refreshed
-tokens stay there, so keep it apart from the Codex login you use day to day:
+The Codex workload is installed on the mini in `~/dsmack-agent-turns-codex-20261219`
+(image `sha256:80ff4aa3…`, `runner` linked to `~/dsmack-agent-turns-20261121/runner`),
+and codex-cli 0.177.4 for macOS (the npm package's `codex` binary) in `~/.dsmack/bin/codex`.
+Once, on the Mac, log in to ChatGPT for turns only, in a Codex home of its own
+(`~/.dsmack/codex`, mode 0700). The sentinel may refresh this login's tokens inside a
+guest, and the refreshed tokens stay there, so keep it apart from the Codex login you
+use day to day:
 
 ```sh
-mkdir -m700 -p ~/.dsmack/codex
-CODEX_HOME=~/.dsmack/codex npx -y @openai/codex@0.177.4 login --device-auth
-chmod 600 ~/.dsmack/codex/auth.json
+CODEX_HOME=~/.dsmack/codex ~/.dsmack/bin/codex login --device-auth && chmod 600 ~/.dsmack/codex/auth.json
 ```
 
-Build the image and the Codex workload (below), set `manifest` and
-`workload_sha256` of `AGENTS['codex']` in `skill/dsmack-agent` to the two
-digests `mac.py workload --agent codex` prints, and install the
-workload's `workload.img` and `compose-manifest.json` on the Mac in
-`~/dsmack-agent-turns-20261121/workload-codex/`. Then, from the laptop:
+Then, from the repo root on the laptop:
 
 ```sh
-export DSMACK_MAC_HOST=<the Mac>
-skill/dsmack-agent doctor --agent codex
-skill/dsmack-agent run --agent codex --repo <checkout> --out <new dir> \
+export DSMACK_MAC_HOST=mini-mesh
+python3 applications/agent-turns/skill/dsmack-agent doctor --agent codex
+python3 applications/agent-turns/skill/dsmack-agent run --agent codex --repo <checkout> --out <new dir> \
   --prompt 'Can Bounty.sol pay anyone but the attested payee?' --answers yes,no,unclear
 ```
 
@@ -319,18 +317,20 @@ DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent ru
   --runs 3 --tools Read,Grep,Glob --out local-data/claude-view-plan-1
 ```
 
-Put the printed digests in `skill/dsmack-agent`, then install on the Mac in
-`~/dsmack-agent-turns-20261121`:
+Put the printed digests in `WORKLOADS` in `skill/dsmack-agent`. On the Mac,
+`~/dsmack-agent-turns-20261121` holds the runner and every other workload dir
+links `runner` to it:
 
 - `runner/DsmackRunner.app`: a link to the enrolled app with `CDHASH`;
   `runner/enrollment/`: its key's `attestation.cbor`, `clientData.bin`, `keyId.txt`;
   `runner/runtime/`: `base/{scratch,result}-template.ext4` and `helper/gvproxy-darwin`;
   `runner/base/`: the base bundle (`cp -c` clones).
-- `workload/`: `workload.img` and `compose-manifest.json` from `workload-1`;
-  `workload-codex/`: the same from `workload-codex-1`.
+- each workload dir's `workload/`: `workload.img` and `compose-manifest.json` from
+  its `mac.py workload` output; the edit workload is in `~/dsmack-agent-edit-20261219`
+  and the Codex workload in `~/dsmack-agent-turns-codex-20261219`.
 
 `skill/dsmack-agent doctor [--agent codex]` checks all of this, the credential file, the disk and
-whether another turn is running, without launching. The Mac's compute pools pause
+whether another turn is running, without launching; `--agent` picks whose credential it checks. The Mac's compute pools pause
 while a runner VM they cannot see runs, so the turn links its run dir into `~/ds`
 and `~/dl` for its lifetime, as Layover's `run-mini.sh` does.
 

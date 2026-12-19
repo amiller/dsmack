@@ -36,7 +36,7 @@ contract AppleAttestRegistryV1Test is Test {
         (bytes32 context,bytes memory proof)=assertion("assert");assertEq(adapter.verify(context,proof),kid);
         (context,proof)=assertion("modified");vm.expectRevert("build not admitted");adapter.verify(context,proof);
         (context,proof)=assertion("restored");assertEq(adapter.verify(context,proof),kid);
-        (,,,uint32 count,)=adapter.keys(kid);assertEq(count,3);
+        (,,,uint32 count,,,)=adapter.keys(kid);assertEq(count,3);
     }
     function test_ReceiptEvidenceRequiresSuccessfulFreshAssertion() public {
         mac(true);adapter.enroll(cert,auth,clientData,EF.id());
@@ -102,9 +102,9 @@ contract AppleAttestRegistryV1Test is Test {
         AppleAttestRegistryMigrationV1 next=new AppleAttestRegistryMigrationV1(adapter.endorsements(),address(this),cds,aaguid,adapter);
         vm.warp(block.timestamp+7 days); // Enrollment leaf is expired; the verified key remains valid.
         next.migrate(kid);
-        (uint256 x,uint256 y,uint64 expires,uint32 counter,bool enrolled)=next.keys(kid);
-        (uint256 ox,uint256 oy,uint64 oe,,)=adapter.keys(kid);
-        assertEq(x,ox);assertEq(y,oy);assertEq(expires,oe);assertEq(counter,1);assertTrue(enrolled);
+        (uint256 x,uint256 y,uint64 expires,uint32 counter,bool enrolled,uint32 version,uint64 at)=next.keys(kid);
+        (uint256 ox,uint256 oy,uint64 oe,,,uint32 ov,uint64 oa)=adapter.keys(kid);
+        assertEq(x,ox);assertEq(y,oy);assertEq(expires,oe);assertEq(version,ov);assertEq(at,oa);assertEq(ov,270000);assertEq(counter,1);assertTrue(enrolled);
         vm.expectRevert("assertion replay");next.verify(context,proof);
         (context,proof)=assertion("restored");assertEq(next.verify(context,proof),kid);
         vm.expectRevert("already enrolled");next.migrate(kid);

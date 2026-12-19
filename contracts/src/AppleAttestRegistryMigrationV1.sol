@@ -15,9 +15,9 @@ contract AppleAttestRegistryMigrationV1 is AppleAttestRegistryV1 {
     }
     function migrate(bytes32 kid) external {
         _checkNewKey(kid);
-        (uint256 x,uint256 y,uint64 expires,uint32 counter,bool enrolled)=previous.keys(kid);
+        (uint256 x,uint256 y,uint64 expires,uint32 counter,bool enrolled,uint32 osVersion,uint64 enrolledAt)=previous.keys(kid);
         require(enrolled && block.timestamp<=expires && block.timestamp<=ROOT_NOT_AFTER,"key validity");
-        keys[kid]=Key(x,y,expires,counter,true);
+        keys[kid]=Key(x,y,expires,counter,true,osVersion,enrolledAt);
         emit Enrolled(kid,expires);
     }
 }

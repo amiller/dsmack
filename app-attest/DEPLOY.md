@@ -97,7 +97,8 @@ is insufficient. For each concrete production adapter, set `CONTRACT` to its
 fully qualified source:name and `ADAPTER` to its address. Set `REGISTRY`,
 `APP_HASH`, `CDHASH`, `AAGUID`, `CATEGORY` and `IOS` from the reviewed policy.
 The block binds constructor arguments to the reviewed `ENDORSEMENTS` and
-`VERIFIER` addresses. Use the artifacts from the first full build for deployment
+`VERIFIER` addresses. Adapters store `msg.sender` as the immutable `owner`
+that may call `setPolicy`, so set `DEPLOYER` to the deploying address. Use the artifacts from the first full build for deployment
 and simulation:
 
 ```sh
@@ -116,7 +117,7 @@ p = Path('app-attest/contracts/out') / Path(source).name / (name + '.json')
 print(json.loads(p.read_text())['bytecode']['object'])
 PYCODE
 )
-runtime=$(cast call --rpc-url "$RPC" --block "$BLOCK" --create "${creation}${ARGS#0x}")
+runtime=$(cast call --rpc-url "$RPC" --block "$BLOCK" --from "$DEPLOYER" --create "${creation}${ARGS#0x}")
 expected=$(cast keccak "$runtime")
 actual=$(cast codehash "$ADAPTER" --rpc-url "$RPC" --block "$BLOCK")
 test "$actual" = "$expected" || { echo "Adapter runtime mismatch: $actual != $expected" >&2; exit 1; }

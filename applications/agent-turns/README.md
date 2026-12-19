@@ -183,7 +183,7 @@ workload sha256 that `mac.py workload` prints.
 ### Run a Codex card
 
 The Codex workload is installed on the mini in `~/dsmack-agent-turns-codex-20261219`
-(image `sha256:80ff4aa3…`, `runner` linked to `~/dsmack-agent-turns-20261121/runner`),
+(image `sha256:fa19d63e…`, `runner` linked to `~/dsmack-agent-turns-20261121/runner`),
 and codex-cli 0.177.4 for macOS (the npm package's `codex` binary) in `~/.dsmack/bin/codex`.
 Once, on the Mac, log in to ChatGPT for turns only, in a Codex home of its own
 (`~/.dsmack/codex`, mode 0700). The sentinel may refresh this login's tokens inside a
@@ -224,7 +224,7 @@ $M workload --agent codex --image image-1 --base base-8783a3be --out workload-co
 A question turn (`run --answers`) exports a transcript per run and no patch, so
 it boots its own workload: `$M workload --agent claude --image image-1 --base base-8783a3be
 --question-runs 3 --out workload-q3`, installed in `~/dsmack-agent-question-20261218`
-with `runner` linked to the edit dir's. The image layout and base bundle can be
+with `runner` linked to `~/dsmack-agent-turns-20261121/runner`. The image layout and base bundle can be
 taken from any installed `workload.img`, which is a tar of `oci-layout/` and
 `base-bundle/` among others.
 

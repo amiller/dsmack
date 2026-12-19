@@ -167,7 +167,8 @@ async function poll() {
   try {
     const data = await api('run/' + runOut); $('log').textContent = data.log; $('log').scrollTop = $('log').scrollHeight;
     if (data.code === null) { setTimeout(poll, 2000); return; }
-    busy = false; updateRun(); $('run-status').textContent = data.code === 0 ? 'Run complete · ' + runOut : 'Run failed (exit ' + data.code + ')';
+    busy = false; updateRun(); const guest = data.log.indexOf('the guest turn failed');
+    $('run-status').textContent = data.code === 0 ? 'Run complete · ' + runOut : 'Run failed (exit ' + data.code + ')' + (guest < 0 ? '' : '\n' + data.log.slice(guest));
     $('run-status').className = data.code === 0 ? 'pass' : 'error';
     if (data.code === 0) { showCard(runOut); openBundle(runOut); }
     await refresh();

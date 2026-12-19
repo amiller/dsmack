@@ -1,0 +1,10 @@
+/verify.mjs
+  Access-Control-Allow-Origin: *
+/attest.mjs
+  Access-Control-Allow-Origin: *
+/bundle.mjs
+  Access-Control-Allow-Origin: *
+/embed.mjs
+  Access-Control-Allow-Origin: *
+/cards/*
+  Access-Control-Allow-Origin: *

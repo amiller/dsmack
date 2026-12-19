@@ -1,6 +1,7 @@
 // Verifies a dsmack agent-check card layer by layer and reports what each layer checks, what it trusts and what
 // it leaves unchecked. Runs in node (`node verify.mjs <card-dir> [--rpc URL]...`) and in the browser (index.html).
 import { decodeAttestation, checkAssertion, sha256, hex, unhex, cat, eq, must } from "./attest.mjs";
+import { unpack } from "./bundle.mjs";
 
 // Trust roots. A card naming another chain or other contracts fails the first layer; CDRegistry is attest.cds().
 export const CHAIN = { name: "Base Sepolia", id: 84532, attest: "0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e",
@@ -524,10 +525,15 @@ Start from those two lists. For each trusted item, say what a dishonest party in
 if (globalThis.process?.argv?.[1] && import.meta.url === (await import("node:url")).pathToFileURL(process.argv[1]).href) {
   const { readFile } = await import("node:fs/promises"), { join } = await import("node:path");
   const [dir, ...rest] = process.argv.slice(2);
-  must(dir, "usage: node verify.mjs <card-dir> [--rpc URL]... [--expect expect.json] [--json] (each --rpc is added to the built-in RPCs)");
+  must(dir, "usage: node verify.mjs <card-dir | card.tar | https://…/card.tar> [--rpc URL]... [--expect expect.json] [--json] (each --rpc is added to the built-in RPCs)");
   const flag = (k) => rest.flatMap((x, i) => rest[i - 1] === k ? [x] : []);
   const expect = flag("--expect").length ? JSON.parse(await readFile(flag("--expect")[0], "utf8")) : undefined;
-  const r = await verifyCard(async (n) => new Uint8Array(await readFile(join(dir, n))), { rpcs: flag("--rpc"), expect });
+  // A directory, or a bundle (.tar) as a file or an http(s) URL.
+  const url = /^https?:\/\//.test(dir), get = async () => { const r = await fetch(dir); must(r.ok, `${dir}: HTTP ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
+  const files = dir.endsWith(".tar") ? unpack(url ? await get() : new Uint8Array(await readFile(dir))) : null;
+  must(files || !url, "a card URL must name a .tar bundle");
+  const load = files ? async (n) => { must(files.has(n), `the bundle has no ${n}`); return files.get(n); } : async (n) => new Uint8Array(await readFile(join(dir, n)));
+  const r = await verifyCard(load, { rpcs: flag("--rpc"), expect });
   console.log(rest.includes("--json") ? JSON.stringify(json(r), null, 2) : text(r));
   process.exit({ pass: 0, fail: 1, unchecked: 2 }[r.result]);
 }

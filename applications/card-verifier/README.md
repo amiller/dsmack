@@ -7,11 +7,14 @@ what the verification trusts and what it does not establish. It has no imports o
 
     node verify.mjs cards/bounty-payee                  # report on stdout
     node verify.mjs cards/bounty-payee --rpc URL        # adds a Base Sepolia RPC; all RPCs must agree
+    node bundle.mjs cards/bounty-payee > b.tar          # the card as one bundle file
+    node verify.mjs b.tar                               # a bundle, as a file or an https URL, reads as its directory does
     node verify.mjs cards/bounty-payee --json --expect expect.json   # for a program; see below
     node test.mjs bounty-payee                          # the card passes; tampered copies fail at the right layer
     python3 -m http.server 8000                         # the same report as a page:
-    open http://127.0.0.1:8000/site/?card=bounty-payee  # &rpc=URL adds an RPC
+    open http://127.0.0.1:8000/site/?card=bounty-payee  # &rpc=URL adds an RPC; &expect=<JSON> as --expect
     ./deploy.sh                                         # serves the committed HEAD at https://dsmack-verify.socrates1024.workers.dev
+    CARD_SITE=https://dsmack-verify.socrates1024.workers.dev node test.mjs bounty-payee   # compares with the deployed cards/<card>.tar
 
 Each layer passes, fails, states a fact, or is unchecked: a read it needs could not be made (a network error,
 a timeout, GitHub's rate limit of 60 anonymous API calls an hour, or an RPC error, such as from an RPC that has
@@ -45,6 +48,9 @@ newest block all of them have.
 - `compose-manifest.bin`, `launch-client-data.bin`, `launch-assertion.cbor`: the runner's launch files.
 - `inputs.txt` and `inputs/`: the input files. A browser card whose request has `"tab": true` has none: the tab
   reached the browser service as a private input and is not in the card.
+
+A bundle (`node bundle.mjs <card-dir>`) is a ustar file of the card's files plus `BUNDLE_FORMAT`
+(`dsmack.card-bundle/1`); the deployed site serves one for each card as `cards/<name>.tar`.
 
 A record card (request with `record`) has no transcripts: its `verdict` gives the recording's C, the sha256 of
 `recording-enc` (not in the card) and each snapshot's time and origin, and a **Recording** layer takes the place of

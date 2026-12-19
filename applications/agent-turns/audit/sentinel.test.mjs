@@ -58,6 +58,28 @@ test("a failed attestation check refuses the call, records why, and sends nothin
   assert.ok(!chainEntries(chainPath).some((e) => e.kind === "request"));
 });
 
+test("a recorded NEAR report answering another nonce is refused by the real check before any collateral fetch", async () => {
+  const chainPath = join(mkdtempSync(join(tmpdir(), "sentinel-")), "chain.jsonl"), urls = [];
+  const recorded = JSON.parse(readFileSync(new URL("../../relay-broker/fixtures/near-report-20261207.json", import.meta.url)));
+  const fetcher = async (url) => {
+    urls.push(String(url));
+    return Response.json(new URL(url).searchParams.has("model")
+      ? { model_attestations: recorded.model_attestations } : { gateway_attestation: recorded.gateway_attestation });
+  };
+  const network = globalThis.fetch;
+  globalThis.fetch = async (url) => { throw new Error("network: " + url); };
+  try {
+    const r = await call(sentinel({ token: TOKEN, key: "near-key", requestBytes, chainPath, fetcher }), "/v1/chat/completions", chat);
+    assert.equal(r.status, 502);
+  } finally {
+    globalThis.fetch = network;
+  }
+  assert.equal(urls.length, 2);
+  const refused = chainEntries(chainPath).find((e) => e.kind === "attestation-refused");
+  assert.match(refused.meta.reason, /binding\.nonce_mismatch/);
+  assert.ok(!chainEntries(chainPath).some((e) => e.kind === "request"));
+});
+
 test("an attested call is encrypted through the transport, counted and chained; the chain verifies in dashcam.py", async () => {
   const chainPath = join(mkdtempSync(join(tmpdir(), "sentinel-")), "chain.jsonl"), calls = [];
   const handler = sentinel({ token: TOKEN, key: "near-key", requestBytes, chainPath, fetcher: reports([]), verify: async () => checked(calls) });

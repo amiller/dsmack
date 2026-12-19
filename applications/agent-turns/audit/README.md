@@ -44,9 +44,9 @@ Each field is enforced by code in the measured image, not by the prompt:
   or file text, and the sentinel writes errors to the chain and one fixed line to stderr
   ([ADR 0004](../../../docs/decisions/0004-no-plaintext-reports.md)).
 
-`tarball_sha256` is the sha256 of `pi-coding-agent-1.10.0.tgz` on npm; `package_lock_sha256` pins
-`package-lock.json`, which pins every package the image installs by sha512 (`npm ci --ignore-scripts`), and `run.py`
-checks it against the copy in the image.
+`tarball_sha256` records the sha256 of `pi-coding-agent-1.10.0.tgz` on npm; nothing checks it. What is enforced is
+`package_lock_sha256`: `run.py` checks it against the image's `package-lock.json`, which pins every package the image
+installs, pi's tarball included, by sha512 (`npm ci --ignore-scripts`).
 
 ## Outputs
 
@@ -81,8 +81,9 @@ and refuses the call (HTTP 502, recorded on the chain with the reason) unless al
 - **Gateway CPU.** The TDX quote verifies against Intel's collateral, TCB status is `UpToDate`, debug is off, and the
   nonce, signing address and TLS key fingerprint are in its report data.
 - **Gateway OS and code.** MRSEAM, MRTD, RTMR1 and RTMR2 are in `near-policy.mjs`'s lists. MRCONFIGID binds the
-  `app_compose`, RTMR3's event log replays, every image in the compose is digest-pinned, and each digest has a Rekor
-  entry signed by that repository's allowed GitHub workflow or key.
+  `app_compose`, RTMR3's event log replays, and every image in the compose is digest-pinned and admitted by
+  `near-policy.mjs`: most by a Rekor entry signed by the repository's allowed GitHub workflow or key,
+  `certbot/dns-cloudflare` by name, and one `compose-manager-launcher` digest by its pinned value.
 - **Gateway TLS.** Every connection to `cloud-api.near.ai` is pinned to the attested SPKI fingerprint.
 - **Model CPU and code.** The same quote, OS, compose and image checks for each model instance in the report, and for
   its compose-manager quote when there is one, whose action log hash must be in that quote's report data.
@@ -98,11 +99,15 @@ credential headers. It adds `stream_options.include_usage` to streamed calls and
 What the check does not cover:
 
 - **Model weights.** No measurement names the weights a model instance loads. The model name is what NEAR reports.
-- **Serving containers deployed by compose-manager.** For models deployed through compose-manager (both models used
-  here), the measured `app_compose` is the launcher. The quote binds the compose-manager's action log, but no policy
-  here checks which images those actions start.
-- **What allowed images do.** The model CVM's compose includes `datadog/agent` and the OpenTelemetry collector, which
-  the policy admits by provenance. Where they send data is not checked.
+- **Serving containers deployed by compose-manager.** Both models in `models.json` are deployed through
+  compose-manager, so their measured `app_compose` is the launcher (compose-manager, its OpenTelemetry collector,
+  the launcher and certbot, in the GLM report of the first run). The quote binds the compose-manager's action log,
+  but no policy here checks which images those actions start.
+- **What admitted images do.** The gateway runs the OpenTelemetry collector and the GLM CVM runs compose-manager's.
+  The policy admits them by provenance; where they send data is not checked.
+- **Who wrote a response.** The sentinel does not fetch NEAR's per-completion signature (`/v1/signature/{id}`), and
+  does not compare a response's `model` field with the request. A response is encrypted to the sentinel's per-call
+  key, which travels in the request headers, so decrypting it does not show that the attested model key wrote it.
 - **RTMR0** (the hardware configuration) is not pinned.
 - **AMD SEV-SNP models.** `deepseek-ai/DeepSeek-V4.1-Flash-1214-abliterated` reports an empty `intel_quote` and an SNP
   `dstack_attestation`; SDK 0.2.0 cannot check it, so the check refuses it. Checking it needs SDK 0.5.0
@@ -112,6 +117,8 @@ What the check does not cover:
 - **Fields outside the encryption.** The gateway sees the model name, sampling parameters, the `stream` flag, the
   usage counts, sizes and timing, and NEAR bills the key.
 - **Revocation** depends on the collateral Intel PCS and NVIDIA NRAS serve at the time of the call.
+- **Availability.** Every turn repeats the Intel, NVIDIA and Rekor lookups. Rekor answers HTTP 429 to a client that
+  has made many lookups, and a 429 refuses the turn.
 
 On 2026-12-18 NEAR's gateway ran dstack-0.5.15 (`os_image_hash` `4597735f…`), which `near-policy.mjs` refused.
 Its MRTD `20038376…` is teep's reproduced value for that release. Its RTMR1 `786417fa…` (which teep lists only for the

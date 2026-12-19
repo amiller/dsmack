@@ -1,7 +1,8 @@
 # Agent images on Docker Hub
 
 The container images named by digest in the compose manifests of the card verifier's bundled cards
-(`applications/card-verifier/cards`) are on Docker Hub under the same digests. The file hashes below were read
+(`applications/card-verifier/cards`) and of the workloads pinned in `applications/agent-turns/skill/dsmack-agent` are
+on Docker Hub under the same digests. The file hashes below were read
 from the images as pulled from Docker Hub.
 
 ## Agent image of the bounty-payee card
@@ -44,6 +45,104 @@ docker pull socrates1024/dsmack-tab-teleport-browser@sha256:29cd6cb56f844e32fd75
   `extension/manifest.json` after the Dockerfile's rewrite of its `background` key.
 - `/usr/local/bin/dsmack-egress`, sha256 5faf0beeeaafe61cb93c10b1e5b39e427a6fbe4350eb9e916eb1c92039d36e88, is a static
   arm64 Go build of `applications/egress-relay/peer`.
+
+## Agent image of the browser-proton-fixture card (workload 9bb8e2c5)
+
+```sh
+docker pull socrates1024/dsmack-agent-turns@sha256:77211b3844c37d30e6c5a5d48ed2e5361b21f4ee47b5827760cc2c434bde2537
+```
+
+- Built with `applications/agent-turns/browser.Dockerfile` FROM the bounty-payee agent image.
+- `/opt/agent-turns/find.py` (sha256 da2f4f69e827563dfd3f873fa7dcdc0bb8059a7339ba2737ffc36a686d5d180d, git blob
+  08cdcc9) and `tt.py` (git blob f6a6324) are byte-identical to `applications/agent-turns` at 1ea83b4, the commit
+  that pinned workload 9bb8e2c5.
+
+## Browser image of the browser-proton-fixture card (workload 9bb8e2c5)
+
+```sh
+docker pull socrates1024/dsmack-tab-teleport-browser@sha256:dfd217d62281cf1e5a006128f3a0595692cba3e7896c9bdfa42cbc5f97591f03
+```
+
+- `/opt/bridge.py` (sha256 2b8fc43b67b5b7e9c3432043bae34b104ec44bd0496fdac10082a69a825b357a, git blob f26b797),
+  `fixture.py`, `start.sh`, `guest.sh`, `link.py`, the Chromium policies and `/opt/ext` are byte-identical to
+  `applications/tab-teleport/{browser,guest,extension}` at 1ea83b4; `/opt/ext/manifest.json` is
+  `extension/manifest.json` after the Dockerfile's rewrite of its `background` key.
+
+## Agent image of the record and view cards before line ranges (workloads da002885 and 5a020919)
+
+```sh
+docker pull socrates1024/dsmack-agent-turns@sha256:ada98efeaed62b3b498a77631d36ff8f7abd4cca0a96aae9d2d8b8261a083f52
+```
+
+- Used by record-fixture, record-fixture-2, view-fixture-country and view-fixture-user.
+- Built with `applications/agent-turns/browser.Dockerfile` FROM the bounty-payee agent image.
+- `/opt/agent-turns/find.py` (sha256 ffc5a8557a913c4e934b6cb8047188450190346424fdc2ddfe0420fb966dff75, git blob
+  2dc0aa9) and `tt.py` (git blob 736687f) are byte-identical to `applications/agent-turns` at 53bee92, the commit
+  that pinned both workloads.
+
+## Browser image of the record cards before line ranges (workload da002885)
+
+```sh
+docker pull socrates1024/dsmack-tab-teleport-browser@sha256:e68aaf48960b6b6532c547446f7078e82e680019aa8deea8a5d4337682b02582
+```
+
+- `/opt/bridge.py` (sha256 7efd974f256972545be4497b4b5c70288251c47b64be6fe43fd52bd5e00676f1, git blob e3131f1),
+  `fixture.py`, `start.sh`, `guest.sh`, `link.py`, the Chromium policies and `/opt/ext` (manifest.json as above) are
+  byte-identical to `applications/tab-teleport` at 53bee92.
+
+## Agent image of the line-range record and view cards (workloads 5fa402db and ab8e877f)
+
+```sh
+docker pull socrates1024/dsmack-agent-turns@sha256:5753555bd81344489837b66d17ce519a54b7f68a051c30c9f25f17ee7f6b0170
+```
+
+- Used by record-fixture-lines, view-fixture-fill, view-fixture-no-fill, view-fixture-payment and
+  view-fixture-line-user.
+- Built with `applications/agent-turns/browser.Dockerfile` FROM the bounty-payee agent image.
+- `/opt/agent-turns/find.py` (sha256 496c2df26816902cd022af5f7d5f3b818a2f98c1ebaf107919715d53106f45f0, git blob
+  7763754) and `tt.py` (git blob 736687f) are byte-identical to `applications/agent-turns` at b583624, the commit that
+  pinned both workloads.
+
+## Browser image of the line-range record cards (workload 5fa402db)
+
+```sh
+docker pull socrates1024/dsmack-tab-teleport-browser@sha256:74bbde3cb3b562478bf5d11dab7facdf1a5b4d7b336621552582d673730480b0
+```
+
+- `/opt/bridge.py` (sha256 dfcf353526fde521492b1c6c00397d9713180102d539f5f5ed4e9e40b902bc67, git blob 59398fe),
+  which seals each page's lines.json and salts.json, `fixture.py`, `start.sh`, `guest.sh`, `link.py`, the Chromium
+  policies and `/opt/ext` (manifest.json as above) are byte-identical to `applications/tab-teleport` at b583624.
+
+## Agent image of the view-fixture-line-cite card (workload 24f776cd)
+
+```sh
+docker pull socrates1024/dsmack-agent-turns@sha256:9b4378dca08eda54fdb3602bba9321567f27205082b1202426f5fbbc115510a2
+```
+
+- Built with `applications/agent-turns/browser.Dockerfile` FROM the bounty-payee agent image, adding find.py, tt.py
+  and dashcam.py.
+- `/opt/agent-turns/find.py` (sha256 37c7786d2d62f6511f79895369ad65ddb8bf18c71afd2f232b4941ae18c34742, git blob
+  e53b3c7), `tt.py` (git blob 736687f) and `dashcam/dashcam.py` (git blob 1fde4de) are byte-identical to
+  `applications/agent-turns` at 1d6d60a, the commit that pinned workload 24f776cd.
+
+The three browser images above each hold `/usr/local/bin/dsmack-egress` sha256
+ad3bd2f11ea25d57e41b2d42c8bc9d6d68d535fd768a20a2a32c15002d2209ee, copied in by
+`applications/tab-teleport/guest/Dockerfile`.
+
+## Agent image of the Codex workload (workload 5ae51949)
+
+```sh
+docker pull socrates1024/dsmack-agent-turns@sha256:3806b3eabd7e5d033f5f19ae006352c02eadb2b197b0638ebe39d1082520c7a2
+```
+
+- Built with `applications/agent-turns/Dockerfile` FROM the parent sha256:dedc0825, with every file time set to 0:
+  its first 13 layers hold the same files (names, modes, owners, contents) as the parent's 13 layers, under other
+  layer digests.
+- `/usr/local/bin/codex`, sha256 8258eb0e4ebc1e36afd199f9f043b3b7c81fd3bbd164f497838d5a3c0566c8a5, is codex-cli
+  0.177.4 for Linux arm64 from the npm tarball the Dockerfile pins; `/usr/local/bin/claude` is the parent's.
+- `/opt/agent-turns/find.py` (sha256 c395796210f262537e4851d81374119ed5a72f65ff1be9de94535276992f4988, git blob
+  2fabcce), `sentinel_env.py`, `dashcam/dashcam.py`, `dashcam/sentinel_rec.py` and `/opt/sentinel/harness` are
+  byte-identical to the repository at 08df445, the commit that pinned workload 5ae51949.
 
 ## The parent image sha256:dedc0825
 

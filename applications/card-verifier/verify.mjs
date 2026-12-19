@@ -499,6 +499,14 @@ const PUBLIC_IMAGES = {
   "sha256:d4fcf41e60510335d109f3ec843da6dab8a813ef8ba4dc854c44423d8f075bed": "socrates1024/dsmack-agent-turns",
   "sha256:8d9dd445170f021237a193e228bce9fdce5943d508961eafb7639486881930a8": "socrates1024/dsmack-agent-turns",
   "sha256:29cd6cb56f844e32fd756712d4d59245fb6dd757eb48116d60b46da143b3f702": "socrates1024/dsmack-tab-teleport-browser",
+  "sha256:77211b3844c37d30e6c5a5d48ed2e5361b21f4ee47b5827760cc2c434bde2537": "socrates1024/dsmack-agent-turns",
+  "sha256:dfd217d62281cf1e5a006128f3a0595692cba3e7896c9bdfa42cbc5f97591f03": "socrates1024/dsmack-tab-teleport-browser",
+  "sha256:ada98efeaed62b3b498a77631d36ff8f7abd4cca0a96aae9d2d8b8261a083f52": "socrates1024/dsmack-agent-turns",
+  "sha256:e68aaf48960b6b6532c547446f7078e82e680019aa8deea8a5d4337682b02582": "socrates1024/dsmack-tab-teleport-browser",
+  "sha256:5753555bd81344489837b66d17ce519a54b7f68a051c30c9f25f17ee7f6b0170": "socrates1024/dsmack-agent-turns",
+  "sha256:74bbde3cb3b562478bf5d11dab7facdf1a5b4d7b336621552582d673730480b0": "socrates1024/dsmack-tab-teleport-browser",
+  "sha256:9b4378dca08eda54fdb3602bba9321567f27205082b1202426f5fbbc115510a2": "socrates1024/dsmack-agent-turns",
+  "sha256:3806b3eabd7e5d033f5f19ae006352c02eadb2b197b0638ebe39d1082520c7a2": "socrates1024/dsmack-agent-turns",
 };
 const imageRef = (image) => { const d = image.split("@")[1]; return PUBLIC_IMAGES[d] ? `docker pull ${PUBLIC_IMAGES[d]}@${d}` : `${d} (not on a public registry)`; };
 

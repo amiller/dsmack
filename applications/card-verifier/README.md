@@ -31,8 +31,8 @@ returning a card file's bytes.
 The page also builds a tar (card, evidence, report, inputs, verifier source) with a `DISCUSS.md` that starts your
 own agent from the trusted and unchecked lists.
 
-Every chain read goes to each built-in RPC (`RPCS` in `verify.mjs`: publicnode.com, run by Allnodes, and
-sepolia.base.org, run by Coinbase) and to any added one, and the answers must be identical. `latest` reads use the
+Every chain read goes to each built-in RPC (`RPCS` in `verify.mjs`: sepolia.base.org, run by Coinbase, and
+base-sepolia.rpc.sentio.xyz, run by Sentio; both serve eth_call back to the registry's deployment) and to any added one, and the answers must be identical. `latest` reads use the
 newest block all of them have.
 
 ## A card
@@ -102,7 +102,7 @@ print(hashlib.sha256(c({'schema':'dsmack-agent-turn-report/1','request':f('reque
 node -e 'import("../../attest.mjs").then(async m=>{const a=await m.decodeAttestation(new Uint8Array(require("fs").readFileSync("attestation")));
   for(const k of ["os_image_hash","manifest_sha256","run","caller","report_data","key_id"])console.log(k,m.hex(a[k]))})'
 # the registry at the evidence block
-B=$(jq .evidence_block.number card.json) R=https://base-sepolia-rpc.publicnode.com
+B=$(jq .evidence_block.number card.json) R=https://sepolia.base.org
 cast block $B -f hash --rpc-url $R
 cast call 0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e "cds()(address)" --block $B --rpc-url $R
 cast call 0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e "keys(bytes32)(uint256,uint256,uint64,uint32,bool)" 0x<key_id> --block $B --rpc-url $R

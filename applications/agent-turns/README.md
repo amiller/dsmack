@@ -192,7 +192,8 @@ which prints a page's URL, title and text but never its cookies, saves screensho
 Read tool, and sends real X input. Claude Code allows Bash for `tt` and nothing else.
 
 The agent image is the installed one with this checkout's `find.py` and `tt.py` on top
-(`browser.Dockerfile`). In `tab-teleport/guest`, with `dsmack-egress-arm64` built as in its README:
+(`browser.Dockerfile`). In `tab-teleport/guest`, with `dsmack-egress-arm64` built as in its README and the
+source readable by all (the guest runs as uid 1000 and `COPY` keeps the checkout's modes):
 
 ```sh
 $M image --browser --builder agent-turns --parent <oci-layout of sha256:d4fcf41e…> --out image-b

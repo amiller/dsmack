@@ -54,3 +54,17 @@ python3 guest/run-mac.py <runner dir> <run dir> <WireGuard profile> &
 python3 guest/drive.py <out dir>      # /v1/Attest with a fresh nonce, fixture login, screenshot, exit IP via ipinfo.io
 python3 guest/verify.py --enrollment <dir> --manifest run/compose-manifest.json --cdhash <runner> --os-image <image> <out dir>/attest.json <report_data>
 ```
+
+## Send a tab to the attested guest on your Mac
+
+The sender checks the guest before it reads any cookies: the guest's `/v1/Attest` answer must carry a fresh nonce,
+be signed by an App Attest key enrolled in `AppleAttestRegistryV1` (read from Base Sepolia), come from the runner
+build, image and manifest pinned in `sender/guest-pins.json`, and name the `browser` service.
+
+```
+ssh -O forward -L 18795:127.0.0.1:18795 mini-mesh       # the Mac's host link, over the existing ssh master
+python3 sender/teleport.py --browser brave --domain youtube.com --url https://www.youtube.com/ --to http://127.0.0.1:18795
+```
+
+The Mac's host link relays the bundle into the guest, so on someone else's Mac the bundle must instead be sealed to
+the guest's key (`/v1/GetSecret`).

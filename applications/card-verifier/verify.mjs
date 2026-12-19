@@ -500,6 +500,7 @@ function unchecked({ card, request, verdict, runs, inputs }, ctx) {
       { text: "The snapshot times. They are the guest's clock, which the Mac sets; only \"after block " + request.bound_block?.number + "\" is attested." },
     ] : [
       { text: `Whether the answer "${verdict.answer}" is right. The card shows what the agent concluded, not that it is true.` },
+      request.agent.cli === "codex" ? { text: `What the agent saw beyond its transcripts. Across the runs it ran ${[...new Set(runs.flatMap((r) => r.calls.map((c) => `${c.name} ${c.args}`)))].join("; ") || "no commands"}. Whatever the answer depends on outside that, the agent assumed.` } :
       { text: `What the agent saw beyond its transcripts. Across the runs it opened ${reads.length ? reads.join(", ") : "no files"}${"tab" in request ? "" : ` (${reads.length} of ${"recording" in request ? verdict.staged.length + " staged" : inputs.length} inputs)`} and ran ${other.join("; ") || "nothing else"}. Whatever the answer depends on outside that, the agent assumed.` },
     ]),
     ...("recording" in request ? [{ text: "Which files of the recording were left out of the view. The holder of the recording key chose what to stage; the verdict names the staged files, and the unstaged ones are known only by C." }] : []),

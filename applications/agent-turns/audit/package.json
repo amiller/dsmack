@@ -1,0 +1,10 @@
+{
+  "name": "dsmack-agent-turns-audit",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test sentinel.test.mjs" },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@nearai/inference-sdk": "0.2.0"
+  }
+}

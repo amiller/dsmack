@@ -41,28 +41,29 @@ CREDENTIAL = '.dsmack/private-inputs/claude-oauth-token'
 # The Mac's compute pools pause while a runner VM runs whose session.json they cannot see under a run-* dir of
 # their --coexist-pool dirs; Layover's run-mini.sh links its guests into the same two state dirs.
 POOLS = ('ds', 'dl')
-# Sent with every turn, so the Mac keeps no copy that can drift.
+# Sent with every turn, so the Mac keeps no copy that can drift. credential.sh prints the sentinel's credential.
 HELPERS = {'export_subscription.py': TURNS.parent/'pilot-client/workload/export_subscription.py',
            'reference/claude_subscription_document.py': TURNS.parent/'pilot-client/workload/reference/claude_subscription_document.py',
-           'private_inputs.py': TURNS/'private_inputs.py'}
+           'private_inputs.py': TURNS/'private_inputs.py',
+           'credential.sh': b'exec python3 -I -B helpers/export_subscription.py --source "$HOME/%s" --emit-credential-stdout\n' % CREDENTIAL.encode()}
 
 # On the Mac: write the private disk, then one hvf-v3 launch of the workload with it.
+# Arguments: MAC_DIR, run id, the workload dir under MAC_DIR, its selector, the pool dirs.
 MAC_RUN = r'''set -euo pipefail
-D=$HOME/$1; T=$D/t/$2; R=$D/runner; N=run-agent-turn-$2
+D=$HOME/$1; T=$D/t/$2; R=$D/runner; W=$D/$3; N=run-agent-turn-$2
 [ "$(df -k "$D" | tail -1 | awk '{print $4}')" -gt 12582912 ] || { echo 'the Mac needs 12 GiB free' >&2; exit 3; }
 # Other runner VMs (the Layover guests, the pools) may run; refuse only another turn.
 ! pgrep -f "$D/t/.*/session.json" >/dev/null || { echo 'another agent turn is running on the Mac' >&2; exit 3; }
 cd "$T"
-python3 -I -B helpers/export_subscription.py --source "$HOME/$3" --emit-credential-stdout | \
-  python3 -I -B helpers/private_inputs.py $D/workload/compose-manifest.json inputs.img request.json tree.tar
-cp -c $D/workload/workload.img workload.img
-P=$4
+bash helpers/credential.sh | python3 -I -B helpers/private_inputs.py $W/compose-manifest.json inputs.img request.json tree.tar
+cp -c $W/workload.img workload.img
+P=$5
 for p in $P; do ln -s "$T" "$HOME/$p/$N"; done
 trap 'for p in $P; do rm -f "$HOME/$p/$N"; done' EXIT
-python3 -I - "$D" "$T" <<'PY'
+python3 -I - "$D" "$T" "$W" "$4" <<'PY'
 import hashlib,json,secrets,subprocess,sys,time
 from pathlib import Path
-d,t=map(Path,sys.argv[1:3]);r=d/'runner';b=r/'base';rt=r/'runtime'
+d,t,w=map(Path,sys.argv[1:4]);sel=sys.argv[4];r=d/'runner';b=r/'base';rt=r/'runtime'
 canon=lambda v:json.dumps(v,sort_keys=True,separators=(',',':')).encode()
 def fsha(p):
  h=hashlib.sha256()
@@ -74,7 +75,7 @@ meta=json.loads((b/'metadata.json').read_bytes());osh=fsha(b/'sha256sum.txt');ar
 image={'schema':'dsmack-general-launcher/image-manifest/1','arch':'aarch64','description':'agent turns','image_id':osh,'cmdline':meta['cmdline'],
  'guest':{'console':'hvc0','scratch_device':'vdb','workload_device':'vdc','supervisor_markers':'DSMACK_RESULT_CLOSED_V1'},
  'kernel':desc(b/'Image'),'initrd':desc(b/'initramfs.cpio.gz'),'system_disk':dict(desc(b/'rootfs.squashfs.verity'),format='raw',verity_root_hash=args['dstack.rootfs_hash']),
- 'resource_profiles':{'mini-4096':{'mem_mib':4096,'vcpus':1,'basis':'agent turns:4096MiB/1vCPU'}},'provenance':{'profile_id':'agent-turns-edit-v1','os_image_hash':osh}}
+ 'resource_profiles':{'mini-4096':{'mem_mib':4096,'vcpus':1,'basis':'agent turns:4096MiB/1vCPU'}},'provenance':{'profile_id':sel,'os_image_hash':osh}}
 ir=canon(image);(t/'image-manifest.json').write_bytes(ir)
 (t/'policy.json').write_bytes(canon({'schema':'dsmack-general-launcher/admission-policy/1','policy_id':'agent-turns-4096-1-900','notes':'agent turns',
  'admitted_images':[{'image_id':osh,'manifest_sha256':hashlib.sha256(ir).hexdigest(),'admitted_by':'local:agent-turns'}],
@@ -84,8 +85,8 @@ ir=canon(image);(t/'image-manifest.json').write_bytes(ir)
 tpl=lambda n:{n+'_template_path':str(rt/'base'/(n+'-template.ext4')),n+'_template_sha256':args['dstack.%s_template_sha256'%n],n+'_template_bytes':(rt/'base'/(n+'-template.ext4')).stat().st_size}
 (t/'session.json').write_bytes(canon({'schema':'dsmack-general-launcher/session/3','policy_path':str(t/'policy.json'),'image_manifest_path':str(t/'image-manifest.json'),
  'checksum_manifest_path':str(b/'sha256sum.txt'),'metadata_path':str(b/'metadata.json'),'admission_path':str(t/'admission.json'),
- 'compose_manifest_path':str(d/'workload/compose-manifest.json'),'profile':'mini-4096','workload_disk_path':str(t/'workload.img'),
- 'workload_sha256':fsha(t/'workload.img'),'workload_id':'agent-turns-edit-v1','runtime_seconds':900,
+ 'compose_manifest_path':str(w/'compose-manifest.json'),'profile':'mini-4096','workload_disk_path':str(t/'workload.img'),
+ 'workload_sha256':fsha(t/'workload.img'),'workload_id':sel,'runtime_seconds':900,
  'private_input_path':str(t/'inputs.img'),'net_socket_path':str(t/'net.sock'),**tpl('scratch'),**tpl('result')}))
 net=subprocess.Popen([str(rt/'helper/gvproxy-darwin'),'-listen-qemu','unix://%s'%(t/'net.sock'),'-ssh-port','-1','-log-file',str(t/'gvproxy.log')])
 while not (t/'net.sock').exists():
@@ -164,18 +165,26 @@ def ssh(host, command, **kw):
 
 def mac(request, inputs, out):
     """Run the turn on the Mac. Returns the checked turn record."""
+    launch(request, inputs, out, 'workload', SELECTOR, HELPERS)
+    return turn.from_guest_attest((out/'artifacts/attestation').read_bytes(), request, out/'artifacts', out/'out',
+                                  out/'runner/enrollment', CDHASH, OS_IMAGE, MANIFEST)
+
+
+def launch(request, inputs, out, workload, selector, helpers):
+    """Boot ~/MAC_DIR/<workload> once on the Mac with the request, the snapshot and the credential credential.sh
+    prints, and unpack the launch evidence and the artifacts into out."""
     run_id = uuid.uuid4().hex[:12]
     t = f'{MAC_DIR}/t/{run_id}'
-    ssh(MAC, f'mkdir -m700 -p {t} && tar -x -C {t}', input=bundle(request, inputs))
+    ssh(MAC, f'mkdir -m700 -p {t} && tar -x -C {t}', input=bundle(request, inputs, helpers))
     try:
-        ssh(MAC, f'bash -s {MAC_DIR} {run_id} {CREDENTIAL} "{" ".join(POOLS)}"', input=MAC_RUN.encode())
+        ssh(MAC, f'bash -s {MAC_DIR} {run_id} {workload} {selector} "{" ".join(POOLS)}"', input=MAC_RUN.encode())
     finally:
         # inputs.img holds the credential.
         ssh(MAC, f'rm -f {t}/inputs.img {t}/workload.img')
     try:
         # The VM has exited once open -W returns; its staged disks and 4 GiB scratch stay behind.
         pulled = ssh(MAC, f'tar -czh --exclude "*.staged" --exclude scratch.img -C {t} out stdout.txt stderr.txt session.json '
-                          f'-C ../.. workload/compose-manifest.json runner/enrollment', capture_output=True).stdout
+                          f'-C ../.. {workload}/compose-manifest.json runner/enrollment', capture_output=True).stdout
     finally:
         ssh(MAC, f'rm -rf {t}')
     with tarfile.open(fileobj=io.BytesIO(pulled)) as tar:
@@ -183,12 +192,10 @@ def mac(request, inputs, out):
     (out/'result').mkdir()
     subprocess.run(['/sbin/debugfs', '-R', f'rdump / {out/"result"}', str(out/'out/result.img')], check=True, capture_output=True)
     subprocess.run(['gzip', str(out/'out/result.img')], check=True)
-    shutil.copytree(out/'result'/SELECTOR/'outputs/artifacts', out/'artifacts')
-    return turn.from_guest_attest((out/'artifacts/attestation').read_bytes(), request, out/'artifacts', out/'out',
-                                  out/'runner/enrollment', CDHASH, OS_IMAGE, MANIFEST)
+    shutil.copytree(out/'result'/selector/'outputs/artifacts', out/'artifacts')
 
 
-def bundle(request, inputs):
+def bundle(request, inputs, helpers):
     """A tar of request.json, tree.tar (the snapshot as the turn's `tree` slot) and the helpers the Mac runs."""
     tree = io.BytesIO()
     with tarfile.open(fileobj=tree, mode='w', format=tarfile.USTAR_FORMAT) as tar:
@@ -197,7 +204,7 @@ def bundle(request, inputs):
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode='w') as tar:
         files = [('request.json', request), ('tree.tar', tree.getvalue())]
-        files += [('helpers/' + name, path.read_bytes()) for name, path in HELPERS.items()]
+        files += [('helpers/' + name, body if isinstance(body, bytes) else body.read_bytes()) for name, body in helpers.items()]
         for name, body in files:
             info = tarfile.TarInfo(name)
             info.size = len(body)

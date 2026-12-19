@@ -106,6 +106,9 @@ the App Attest evidence itself; `check_chain(turns, genesis)` returns the head.
 
 ## Dispatch to the Mac
 
+[`audit/`](audit/README.md) uses the same launch with its own workload: pi audits a pinned commit of public code
+through NEAR AI models whose attestation its sentinel checks, and its findings leave encrypted to one key.
+
 `skill/dsmack-agent run` snapshots a local working tree and runs an edit turn in
 the attested guest on a Mac; [`skill/SKILL.md`](skill/SKILL.md) tells a
 local agent how to use it. No operator host or coordinator takes part in a turn.
@@ -126,9 +129,9 @@ The compose (`manifest()` in `mac.py`) has two services on one image:
 This is #103's route: the credential proxy is part of the application's measured
 compose, so the base image carries no provider code and needs no change for it.
 
-Per turn, the laptop sends the Mac `request.json`, `tree.tar` and three helpers
-from this checkout. The Mac pipes `~/.dsmack/private-inputs/claude-oauth-token`
-through `export_subscription.py` into `private_inputs.py`, which writes the
+Per turn, the laptop sends the Mac `request.json`, `tree.tar` and the helpers
+from this checkout. The Mac runs `credential.sh`, which pipes `~/.dsmack/private-inputs/claude-oauth-token`
+through `export_subscription.py`, into `private_inputs.py`, which writes the
 private input disk: one runtime-input envelope with `TURN`, `TREE_*` and the
 sentinel endpoint (agent only), and the credential and a fresh sentinel token
 (sentinel only). They are env values rather than file slots because the

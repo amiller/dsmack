@@ -81,8 +81,9 @@ def from_mac_compose(evidence, compose_bytes, cdhash, blobs):
             'outputs': {'state': transition['state_out']}, 'transcripts': [], 'verdict': None, 'dashcam': None}
 
 
-def from_guest_attest(blob, request_bytes, outputs, run, enrollment, cdhash, os_image_hash, manifest_sha256):
-    """Check the turn's guest Attest of the admitted manifest: the App Attest key and launch, the sealed event log and report_data.
+def check_guest_attest(blob, report_data, run, enrollment, cdhash, os_image_hash, manifest_sha256):
+    """Check a guest Attest by the `agent` service of the admitted manifest: the App Attest key and launch, the sealed
+    event log and report_data. Returns the Attest, its assertion, the launch assertion and the compose bytes.
 
     run holds the runner's launch-client-data.bin, launch-assertion.cbor and compose-manifest.bin;
     enrollment holds the key's attestation.cbor, clientData.bin and keyId.txt.
@@ -102,9 +103,16 @@ def from_guest_attest(blob, request_bytes, outputs, run, enrollment, cdhash, os_
     require(a['run'] == hashlib.sha256(launch_data).digest(), 'Attest is not from this launch')
     require(a['manifest_sha256'].hex() == sha(compose) and a['os_image_hash'].hex() == os_image_hash,
             'Attest is not for this compose and image')
-    services = json.loads(json.loads(compose)['docker_compose_file'])['services']
     require(a['caller'] == hashlib.sha256(b'agent').digest(), 'Attest caller is not the agent service')
-    require(a['report_data'] == find.report(request_bytes, outputs).ljust(64, b'\0'), 'report_data does not bind these results')
+    require(a['report_data'] == report_data.ljust(64, b'\0'), 'report_data does not bind these results')
+    return a, signed, launch, compose
+
+
+def from_guest_attest(blob, request_bytes, outputs, run, enrollment, cdhash, os_image_hash, manifest_sha256):
+    """The turn record of a find.py turn whose guest Attest check_guest_attest accepts."""
+    a, signed, launch, compose = check_guest_attest(blob, find.report(request_bytes, outputs), run, enrollment, cdhash,
+                                                    os_image_hash, manifest_sha256)
+    services = json.loads(json.loads(compose)['docker_compose_file'])['services']
     request = json.loads(request_bytes)
     require(request['schema'] == 'dsmack-agent-turn/1', 'not a turn request')
     names = ['patch', 'verdict', 'state', *sorted(p.name for p in outputs.glob('run-*-transcript'))]

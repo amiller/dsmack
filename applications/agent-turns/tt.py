@@ -65,4 +65,7 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    print(main(sys.argv[1:]))
+    try:
+        print(main(sys.argv[1:]))
+    except RuntimeError as e:
+        sys.exit(f'tt: {e}')

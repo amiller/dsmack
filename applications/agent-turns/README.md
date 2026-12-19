@@ -157,7 +157,7 @@ buildx builder.
 
 ```sh
 M="python3 -B source/applications/agent-turns/mac.py"
-$M image --builder agent-turns --qualified qualified-claude-2.1.187 --out image-1   # prints the image digest
+$M image --builder agent-turns --parent qualified-claude-2.1.187 --out image-1      # prints the image digest
 $M workload --image image-1 --base base-8783a3be --out workload-1                   # prints manifest and workload sha256
 ```
 
@@ -167,6 +167,33 @@ it boots its own workload: `$M workload --image image-1 --base base-8783a3be
 with `runner` linked to the edit dir's. The image layout and base bundle can be
 taken from any installed `workload.img`, which is a tar of `oci-layout/` and
 `base-bundle/` among others.
+
+### Browser questions
+
+A browser question (`run --tab tab.json --answers ... --runs 3 --tools 'Read,Bash(tt:*)'`)
+asks the agent about a teleported tab. The request's `tab` names the
+[tab-teleport](../tab-teleport/README.md) bundle in the inputs tree, so it travels on
+the private input disk and `inputs_sha256`, and with it `report_data`, binds it.
+The compose gets a third service, `browser`: the tab-teleport guest image with no
+host link and no egress. Before each run `find.py` posts the bundle to its bridge
+(`/teleport`), and the agent, started in an empty directory, drives the browser only
+through `tt` (`tt.py`), which prints a page's URL, title and text but never its
+cookies, saves screenshots for the Read tool, and sends real X input. Claude Code
+allows Bash for `tt` and nothing else. All services share the `state` volume, so the
+agent's Read tool can also reach the browser profile there.
+
+The agent image is the installed one with this checkout's `find.py` and `tt.py` on
+top (`browser.Dockerfile`):
+
+```sh
+$M image --browser --builder agent-turns --parent <oci-layout of sha256:d4fcf41e…> --out image-b
+python3 -c 'import sys,workload;from pathlib import Path;print(workload.oci_layout(Path(sys.argv[1])))' browser   # in tab-teleport/guest, after docker save of the guest image to browser/image.tar
+$M workload --image image-b --base base-8783a3be --question-runs 3 --browser browser/image --out workload-b
+```
+
+installed in `~/dsmack-agent-browser-20261218` like the question workload. The base is
+8783a3be because its validator knows `network.service_egress`, so the sentinel alone
+has egress; the browser guest's own base 7c1ebf67 has the same kernel and initrd.
 
 Put the printed digests in `skill/dsmack-agent`, then install on the Mac in
 `~/dsmack-agent-turns-20261121`:

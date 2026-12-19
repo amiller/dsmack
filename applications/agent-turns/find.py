@@ -290,9 +290,8 @@ def until(what, fn, seconds=600):
 
 def teleport(tab):
     """Apply a tab-teleport bundle in the browser before a run. The first apply restarts Chromium with the tab's
-    traits, and its answer can time out while the new browser starts, so it is repeated: applying is idempotent."""
+    traits and can fail while the browser starts or restarts, so it is repeated: applying is idempotent."""
     import tt
-    until('browser', lambda: tt.run('probe'))
     until('teleport', lambda: tt.post('/teleport', tab))
 
 

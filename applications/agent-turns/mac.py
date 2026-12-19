@@ -105,7 +105,8 @@ def manifest(digest, base, artifacts=ARTIFACTS, timeout_s=550, browser=None):
                                'volumes': ['state:/workspace/state:rw']}
     return canonical({
         'manifest_version': 4, 'name': SELECTOR, 'runner': RUNNER, 'base_vm': base_vm(base),
-        'harness': {'name': 'python-application', 'path': '/usr/bin/python3.11', 'sha256': PYTHON, 'version': 'agent-turns-2'},
+        'harness': {'name': 'python-application', 'path': '/usr/bin/python3.11', 'sha256': PYTHON, 'version': 'agent-turns-2',
+                    **({'auxiliary_services': ['browser']} if browser else {})},
         'image_platform': {'architecture': 'arm64', 'os': 'linux'},
         'docker_compose_file': canonical({'services': services}).decode(),
         'allowed_envs': [{'name': n, 'audience': 'workload', 'services': [s]} for n, s in ENVS.items()],

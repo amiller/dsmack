@@ -37,6 +37,11 @@ p = post('/run', {'op': 'probe'})
 assert p['focused'] == 'hello' and p['title'] == 'trusted:true', (p['focused'], p['title'])
 print('ok: cookies', len(b['cookies']), 'traits', b['traits'])
 
+for path, row in (('/fills', '2026-12-17T14:02:11Z ACME BUY 100 41.20'), ('/payments', '2026-12-17 @host $40.00 souk-7f3a')):
+    t = post('/run', {'op': 'navigate', 'args': {'url': 'http://localhost:8000' + path}})['text'].split('\n')
+    assert len(t) == 5 and t[2 if path == '/fills' else 3] == row, t
+post('/run', {'op': 'navigate', 'args': {'url': 'http://localhost:8000/'}})
+
 # A record turn's snap and seal: decrypt with a fresh age key and check C is the recording's tree_digest (find.py).
 assert post('/run', {'op': 'snap'})['n'] == 1
 age = lambda *a, **kw: subprocess.run(D + ['exec', '-T', 'browser', *a], capture_output=True, check=True, **kw).stdout
@@ -47,7 +52,9 @@ with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
     files = {m.name: tar.extractfile(m).read() for m in tar.getmembers()}
 rows = [[n, hashlib.sha256(v).hexdigest()] for n, v in files.items()]
 assert b'logged in as alice' in files['001/text.txt'] and set(json.loads(files['001/page.json'])) == {'url', 'title', 'time'}
-assert [r[0] for r in rows] == ['001/page.json', '001/screen.jpg', '001/text.txt', 'transcript.jsonl'], rows
+assert [r[0] for r in rows] == ['001/lines.json', '001/page.json', '001/salts.json', '001/screen.jpg', '001/text.txt', 'transcript.jsonl'], rows
+lines, salts = files['001/text.txt'].split(b'\n'), json.loads(files['001/salts.json'])
+assert json.loads(files['001/lines.json']) == [hashlib.sha256(bytes.fromhex(s) + l).hexdigest() for s, l in zip(salts, lines)]
 assert s['C'] == hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 print('ok: recording', s['C'], s['snapshots'])
 subprocess.run(D + ['down'], check=True, capture_output=True)

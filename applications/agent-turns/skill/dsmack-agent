@@ -12,6 +12,7 @@ from fnmatch import fnmatch
 import io
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import shlex
 import shutil
@@ -253,20 +254,30 @@ def bundle(request, tree):
 
 
 def view_tree(record, patterns):
-    """A view's inputs, in memory only: `index`, the recording's [[path, sha256], ...], and `files/`, the files of it
-    matching patterns (all if none). The recording is the record turn's recording-enc decrypted with RECORDING_KEY and
-    must hash to the C its verdict gives. Returns the tree, its tree_digest and the request's `recording`."""
+    """A view's inputs, in memory only: `index`, the recording's [[path, sha256], ...], `files/`, the files of it matching
+    patterns (all if none; never a salts.json), and for each pattern NNN/text.txt:A-B, `lines/NNN/lines.json` and
+    `lines/NNN/text.txt:A-B`, the lines A to B (1-based) with their salts. The recording is the record turn's
+    recording-enc decrypted with RECORDING_KEY and must hash to the C its verdict gives. Returns the tree as
+    {path: bytes}, its tree_digest and the request's `recording`."""
     c = json.loads((record/'artifacts/verdict').read_bytes())['recording']['C']
     raw = subprocess.run(['age', '-d', '-i', str(RECORDING_KEY), str(record/'artifacts/recording-enc')], check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(raw)) as t:
         files = {m.name: t.extractfile(m).read() for m in t.getmembers()}
     index = [[n, find.sha(b)] for n, b in files.items()]
     find.require(find.sha(find.canonical(index)) == c, 'the decrypted recording is not the record turn\'s C')
-    tree = {'index': find.canonical(index)} | {'files/' + n: b for n, b in files.items() if not patterns or any(fnmatch(n, p) for p in patterns)}
+    ranges = [m.groups() for m in map(re.compile(r'(\d+)/text\.txt:(\d+)-(\d+)').fullmatch, patterns) if m]
+    globs = [p for p in patterns if not re.fullmatch(r'\d+/text\.txt:\d+-\d+', p)]
+    tree = {'index': find.canonical(index)} | {'files/' + n: b for n, b in files.items() if not n.endswith('salts.json')
+                                               and (not patterns or any(fnmatch(n, p) for p in globs))}
+    for page, a, b in ranges:
+        a, b, lines = int(a), int(b), files[f'{page}/text.txt'].split(b'\n')
+        find.require(1 <= a <= b <= len(lines), f'{page}/text.txt has {len(lines)} lines')
+        tree[f'lines/{page}/lines.json'] = files[f'{page}/lines.json']
+        tree[f'lines/{page}/text.txt:{a}-{b}'] = find.canonical({'lines': [l.decode() for l in lines[a - 1:b]],
+                                                                 'salts': json.loads(files[f'{page}/salts.json'])[a - 1:b]})
     find.require(len(tree) > 1, 'no recording file matches --stage')
     rows = sorted(([n, find.sha(b)] for n, b in tree.items()), key=lambda r: PurePosixPath(r[0]).parts)
-    return (tar(tree, format=tarfile.USTAR_FORMAT), find.sha(find.canonical(rows)),
-            {'C': c, 'record_attestation': find.file_sha(record/'artifacts/attestation')})
+    return tree, find.sha(find.canonical(rows)), {'C': c, 'record_attestation': find.file_sha(record/'artifacts/attestation')}
 
 
 # sepolia.base.org refuses urllib's default User-Agent.
@@ -333,9 +344,14 @@ def run(args):
              'wall_seconds': args.wall_seconds, 'settings': {'disableAllHooks': True}}
     question = {'answers': args.answers.split(','), 'runs': args.runs, 'aggregate': args.aggregate} if args.answers else {}
     if args.view:
-        tree, digest, question['recording'] = view_tree(args.view.resolve(), args.stage.split(',') if args.stage else [])
-        kind = 'view'
+        staged, digest, question['recording'] = view_tree(args.view.resolve(), args.stage.split(',') if args.stage else [])
+        tree, kind = tar(staged, format=tarfile.USTAR_FORMAT), 'view'
         (out/'record').symlink_to(args.view.resolve())
+        # What the view saw, but the index, goes in its card.
+        for name, body in staged.items():
+            if name != 'index':
+                (out/'inputs'/name).parent.mkdir(parents=True, exist_ok=True)
+                (out/'inputs'/name).write_bytes(body)
     elif args.repo:
         (out/'inputs').mkdir()
         digest = snapshot(args.repo.resolve(), out/'inputs')
@@ -374,8 +390,9 @@ def main():
                    'into a recording encrypted to ' + str(RECORDING_KEY) + '; --prompt says which pages; give --tools \'Bash(tt:*)\'')
     p.add_argument('--view', type=Path, metavar='RECORD_OUT', help='instead of --repo: a 3-run question about the recording of '
                    'the record turn in RECORD_OUT, decrypted here and staged on the Mac for the one run; give --tools Read,Grep,Glob')
-    p.add_argument('--stage', help='with --view: comma-separated globs of the recording files the view sees (default all), '
-                   'such as \'*/text.txt\'; the verdict names them')
+    p.add_argument('--stage', help='with --view: comma-separated globs of the recording files the view sees whole (default '
+                   'all), such as \'*/text.txt\', and line ranges of a page\'s text, such as \'002/text.txt:14-22\'; the '
+                   'verdict names them, and the card holds them')
     p.add_argument('--prompt', required=True)
     p.add_argument('--out', type=Path, required=True, help='new local directory for the request and artifacts')
     p.add_argument('--tools', default='Read,Grep,Glob,Edit,Write')

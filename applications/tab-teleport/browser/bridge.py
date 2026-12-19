@@ -1,5 +1,5 @@
 # Loopback bridge between a client (sender, agent, tests) and the receiver extension in this container's browser.
-import base64, hashlib, io, json, subprocess, tarfile, threading, time, uuid
+import base64, hashlib, io, json, os, subprocess, tarfile, threading, time, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -51,7 +51,7 @@ def snap():
     d.mkdir(parents=True)
     t = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     (d/'page.json').write_text(json.dumps({'url': p['url'], 'title': p['title'], 'time': t}))
-    (d/'text.txt').write_text(p['text'])
+    (d/'text.txt').write_bytes(p['text'].encode())
     (d/'screen.jpg').write_bytes(base64.b64decode(p['jpeg'].split(',', 1)[1]))
     snaps.append({'time': t, 'url': p['url']})
     return {'id': None, 'ok': True, 'result': {'n': len(snaps), 'url': p['url']}}
@@ -62,6 +62,13 @@ def seal(b):
     snapshots' times and URLs."""
     REC.mkdir(exist_ok=True)
     (REC/'transcript.jsonl').write_bytes(base64.b64decode(b['transcript']))
+    # Beside each page's text, sha256(salt || line) of each line split on \n, and the 16-byte salts: a view stages
+    # some lines with their salts, and find.py checks them against lines.json, a file of the recording.
+    for t in REC.glob('*/text.txt'):
+        lines = t.read_bytes().split(b'\n')
+        salts = [os.urandom(16) for _ in lines]
+        (t.parent/'lines.json').write_text(json.dumps([hashlib.sha256(s + l).hexdigest() for s, l in zip(salts, lines)]))
+        (t.parent/'salts.json').write_text(json.dumps([s.hex() for s in salts]))
     files = sorted(p for p in REC.rglob('*') if not p.is_dir())
     rows = [[str(p.relative_to(REC)), hashlib.sha256(p.read_bytes()).hexdigest()] for p in files]
     raw = io.BytesIO()

@@ -101,8 +101,8 @@ const aggregate = (xs, rule) => rule === "unanimous" ? (new Set(xs).size === 1 ?
     return xs.filter((x) => x === top).length * 2 > xs.length ? top : null; })();
 
 // find.py tree_digest: sha256 of canonical [[path, sha256], ...], paths sorted component by component as pathlib does.
-async function treeDigest(files) {
-  const rows = await Promise.all(files.map(async ([p, b]) => [p, hex(await sha256(b))]));
+async function treeDigest(files, extra = []) {
+  const rows = [...extra, ...await Promise.all(files.map(async ([p, b]) => [p, hex(await sha256(b))]))];
   rows.sort(([a], [b]) => { const x = a.split("/"), y = b.split("/");
     for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
     return x.length - y.length; });
@@ -231,7 +231,19 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
     must(rec.request.bound_block.number <= request.bound_block.number, "the view's bound block precedes the record's");
     v("Viewed", `after block ${request.bound_block.number}`);
     v("Staged files the view saw", verdict.staged.join(", "));
-    v("request.inputs_sha256", `${request.inputs_sha256}: tree_digest of the recording's index and the staged files, which are not in the card`);
+    if (!findpy.lines) return v("request.inputs_sha256", `${request.inputs_sha256}: tree_digest of the recording's index and the staged files, which are not in the card`);
+    // The inputs were the index (whose sha256 is C), files/ staged whole and lines/: each staged range of a page's text
+    // with its salts, and the page's lines.json, which find.py found in the index.
+    const { digest } = await treeDigest(inputFiles, [["index", request.recording.C]]);
+    v("request.inputs_sha256", `${request.inputs_sha256}; tree_digest of the index (C) and the card's ${inputFiles.length} staged input files: ${digest}`);
+    must(digest === request.inputs_sha256, "the card's staged files are not the view's inputs");
+    for (const [p, b] of inputFiles) {
+      const m = p.match(/^lines\/(\d+)\/text\.txt:(\d+)-(\d+)$/);
+      if (!m) continue;
+      const hashes = JSON.parse(dec.decode(inputFiles.find(([q]) => q === `lines/${m[1]}/lines.json`)[1])), x = JSON.parse(dec.decode(b)), a = Number(m[2]);
+      for (const [i, line] of x.lines.entries()) must(hex(await sha256(cat(unhex(x.salts[i]), enc.encode(line)))) === hashes[a - 1 + i], `${m[1]}/text.txt line ${a + i} does not hash to its entry in lines.json`);
+      v(`Staged lines of ${m[1]}/text.txt`, `lines ${m[2]}-${m[3]} of ${hashes.length}, each hashing with its salt to its entry in ${m[1]}/lines.json. The page's other ${hashes.length - x.lines.length} lines are not in the card: lines.json holds only salted hashes of them`);
+    }
   });
   else await step("Inputs", "The bundled input files hash to request.inputs_sha256 exactly as find.py tree_digest does" +
     (src.commit ? `, each equals the file at ${src.repo} commit ${src.commit.slice(0, 7)}, and that commit is on the repo's branch ${src.branch}` : ""), async (v) => {

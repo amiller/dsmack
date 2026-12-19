@@ -225,20 +225,35 @@ turn, answers a question over some of it later. One recording serves any number 
   artifacts `recording-enc`, `verdict` and `attestation`. The agent runs `tt snap` on each page the brief names; the
   bridge, not the agent, writes the page's URL, title and time (`NNN/page.json`), its whole text (`NNN/text.txt`)
   and a JPEG of the viewport (`NNN/screen.jpg`) into the browser service's `/run/dsmack`. When the run ends,
-  `find.py` hands the transcript to the bridge, which adds it as `transcript.jsonl`, computes C (`tree_digest` of the
+  `find.py` hands the transcript to the bridge, which adds it as `transcript.jsonl`, writes beside each page's text
+  `NNN/salts.json` (a random 16-byte salt per line, lines split on `\n`) and `NNN/lines.json` (sha256(salt || line)
+  per line), computes C (`tree_digest` of the
   recording: sha256 of the canonical `[[path, sha256], ...]`) and encrypts a tar of the recording with `age` to
   `request.record.recipient`, the public key of `~/.config/dsmack/recording.key`. The `verdict` is
   `{answer: null, recording: {C, sha256 of recording-enc, snapshots: [{time, origin}]}, num_turns, observed_models}`,
   so the attestation binds the recipient (in the request), C and the ciphertext, and nothing the agent read or wrote
   is published. Snapshot times are the guest's clock; origins drop path and query, since a page's URL can carry a token.
-- View (`run --view RECORD_OUT --answers ... --runs 3 --tools Read,Grep,Glob [--stage GLOBS]`): a question turn on
+- View (`run --view RECORD_OUT --answers ... --runs 3 --tools Read,Grep,Glob [--stage ...]`): a question turn on
   the view workload (no browser, no egress). The CLI decrypts `RECORD_OUT/artifacts/recording-enc` in memory, checks
-  it hashes to the record verdict's C, and sends as the inputs `index` (the recording's `[[path, sha256], ...]`) and
-  `files/`, the files matching `--stage` (default all). The Mac deletes them after the run and nothing is kept
-  locally. The request carries `recording: {C, record_attestation}` (the sha256 of the record turn's attestation);
-  `find.py` checks that `index` hashes to C and each staged file is in it, removes `index`, and runs the agent in
-  `files/`. The verdict adds `staged`, the paths the view saw. The view's transcripts hold every file the agent
-  read, so `--stage` decides what a published view can show.
+  it hashes to the record verdict's C, and sends as the inputs `index` (the recording's `[[path, sha256], ...]`),
+  `files/`, the files matching `--stage` globs (default all; never a `salts.json`), and for each `--stage
+  NNN/text.txt:A-B`, `lines/NNN/lines.json` and `lines/NNN/text.txt:A-B` (lines A to B and their salts). The request
+  carries `recording: {C, record_attestation}` (the sha256 of the record turn's attestation); `find.py` checks that
+  `index` hashes to C, each staged file is in it, each `lines.json` is in it and each staged line hashes with its
+  salt to its entry, removes `index` and `lines/`, writes each range's lines alone as `files/NNN/text.txt:A-B`, and
+  runs the agent in `files/`. The verdict adds `staged`, the files and ranges the view saw. The view's transcripts
+  hold every file the agent read, so `--stage` decides what a view's card shows; staging line ranges keeps the rest
+  of each page out of it. The staged inputs, but the index, are kept in `OUT/inputs` for the card, and `OUT/record`
+  links to RECORD_OUT.
+
+Every question, record or view run ends by writing `OUT/card/`, the card the verifier
+([card-verifier](../card-verifier/README.md)) reads; `card OUT [--made-by URL] [--note TEXT] [--tar]` writes it again
+with the maker's source link and note, and `--tar` also writes the bundle `OUT/card.tar`. The pins are the skill's
+runner and base image and the run's manifest, and the evidence block is the newest block both of the verifier's RPCs
+have. A view's card holds its record's in `record/`. `leak CARD --against RECORD_OUT` decrypts the recording in
+memory and searches every file of a view's card (directory or bundle) for each recorded page line of 8 or more
+characters that the view did not stage as a line range, and for each page's URL; it prints the file, offset and page
+line of each hit, never the text, and exits 1 on a hit.
 
 The view's inputs travel as private env values, so the staged files must stay under about 550 KiB gzipped; stage
 the text files (`--stage '*/text.txt,*/page.json'`) when the screenshots do not fit.

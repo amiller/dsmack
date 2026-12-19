@@ -1,0 +1,17 @@
+{
+  "card": "dsmack.agent-check/1",
+  "line": "Claude Code (claude-opus-4-8) on my Claude subscription drove a browser holding a teleported fixture tab and answered \"Which user is logged in on http://localhost:8000/ ?\": alice (3 of 3 runs).",
+  "source": "https://github.com/amiller/dsmack/blob/agent-browser/applications/tab-teleport/browser/fixture.py",
+  "pins": {
+    "runner_cdhash": "0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f",
+    "os_image": "8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030",
+    "manifest": "b94885c2d579b9c40373ca28388d647eadc76517d4ca4a9da8dd576a94558285"
+  },
+  "chain": {
+    "name": "Base Sepolia",
+    "id": 84532,
+    "rpc": "https://base-sepolia-rpc.publicnode.com",
+    "attest": "0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e",
+    "canary": "0x95afFDb230772F350dF71d1DF5597FCC69a690D3"
+  }
+}

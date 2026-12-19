@@ -81,11 +81,25 @@ cast call <cds> "owner()(address)" --rpc-url $R
 cast storage 0x95afFDb230772F350dF71d1DF5597FCC69a690D3 0 --block $B --rpc-url $R   # number of Canary entries
 ```
 
+## The guest's images
+
+The bundled cards' compose manifests name these images by digest, and they are on Docker Hub:
+
+```sh
+docker pull socrates1024/dsmack-agent-turns@sha256:d4fcf41e60510335d109f3ec843da6dab8a813ef8ba4dc854c44423d8f075bed          # bounty-payee agent
+docker pull socrates1024/dsmack-agent-turns@sha256:8d9dd445170f021237a193e228bce9fdce5943d508961eafb7639486881930a8          # browser-fixture agent
+docker pull socrates1024/dsmack-tab-teleport-browser@sha256:29cd6cb56f844e32fd756712d4d59245fb6dd757eb48116d60b46da143b3f702 # browser-fixture browser
+```
+
+The find.py in each agent image is byte-identical to `applications/agent-turns/find.py` at the commit that
+pinned its workload, which is the source this verifier reads the prompt suffix and report format from.
+`docs/agent-image-provenance.md` lists the matching commits, the Claude Code binary and how each image was built.
+
 ## Known gaps
 
-- The agent image's parent (sha256:dedc0825…, the qualified Claude Code 2.1.187 image) is not public, so the
-  find.py and Claude Code binary inside the attested agent image cannot be rebuilt from public sources. The
-  prompt suffix and report format this verifier uses are find.py's source at the pinning commit.
+- The agent images are built FROM sha256:dedc0825…, the qualified Claude Code 2.1.187 image, whose own build
+  is not public. Its layers are inside the pulled images and its config history lists the steps, so the Claude
+  Code binary and the wrappers it adds can be inspected, but that parent cannot be rebuilt from this repository.
 - CDRegistry's owner is one account; it alone calls `setBuild`. Reading at the evidence block keeps a card
   verifiable after a later `setBuild`, but the card maker chooses that block.
 - Reads at the evidence block need an RPC that still serves that block's state; pruned nodes refuse old blocks.

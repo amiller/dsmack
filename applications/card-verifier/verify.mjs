@@ -266,8 +266,12 @@ function claim({ request: q, verdict: d, inputs }) {
     `The runs answered ${d.run_answers.map((x) => `"${x}"`).join(", ")}; under the "${q.aggregate}" rule the verdict is "${d.answer}".`;
 }
 
-// Agent and browser images on a public registry, by the digest the manifest names. None is pushed yet.
-const PUBLIC_IMAGES = {};
+// Agent and browser images on Docker Hub, by the digest the manifest names (docs/agent-image-provenance.md).
+const PUBLIC_IMAGES = {
+  "sha256:d4fcf41e60510335d109f3ec843da6dab8a813ef8ba4dc854c44423d8f075bed": "socrates1024/dsmack-agent-turns",
+  "sha256:8d9dd445170f021237a193e228bce9fdce5943d508961eafb7639486881930a8": "socrates1024/dsmack-agent-turns",
+  "sha256:29cd6cb56f844e32fd756712d4d59245fb6dd757eb48116d60b46da143b3f702": "socrates1024/dsmack-tab-teleport-browser",
+};
 const imageRef = (image) => { const d = image.split("@")[1]; return PUBLIC_IMAGES[d] ? `docker pull ${PUBLIC_IMAGES[d]}@${d}` : `${d} (not on a public registry)`; };
 
 function trusted({ card, compose, prompt, block, rpc }, ctx) {
@@ -278,7 +282,7 @@ function trusted({ card, compose, prompt, block, rpc }, ctx) {
     { text: `The CDRegistry owner ${ctx.owner}, one account. It alone calls setBuild, which chooses the approved runner build. This verifier reads the registry at block ${block.number}, so a later setBuild does not change this result; at the latest block the approved build is ${ctx.buildIdLatest === ctx.buildId ? "still the same" : "different"}.`, href: `${CHAIN.explorer}/address/${ctx.owner}` },
     { text: `The runner build, CDHash ${card.pins.runner_cdhash}. What the Mac app does (boot only the measured image, sign only guest Attest statements) follows from its source, rebuilt with the steps in runner-vm/README.md. CDRegistry.registerBuild admits any re-signed copy with the same code under the approved build.`, href: blob("main", "runner-vm/README.md") + "#reproducing-a-published-build" },
     { text: `The base image ${card.pins.os_image}. base-vm/browser-sandbox-v1/image.sha256 recorded it at commit ad7c7c9, where the image-repro workflow derived it from source (run 41814071412); main records a later image now.`, href: `${REPO}/actions/runs/41814071412` },
-    { text: `The guest's container images: ${images.map(imageRef).join("; ")}. The agent image is built FROM parent sha256:dedc0825… (Claude Code 2.1.187), which is not public, so find.py and the Claude Code binary inside cannot be rebuilt from public sources; agent-turns has pinned that parent since commit 3760c56. The prompt suffix shown is find.py's text at ${prompt.commit.slice(0, 7)}, the commit that pinned this workload.`, href: AGENT_DOCKERFILE },
+    { text: `The guest's container images: ${images.map(imageRef).join("; ")}. The agent image is built FROM parent sha256:dedc0825… (Claude Code 2.1.187, /usr/local/bin/claude sha256 b49be8a5…), whose own build is not public; its layers and history are in the pulled image, and agent-turns has pinned it since commit 3760c56. The find.py in each published agent image is byte-identical to the one at the commit that pinned its workload (docs/agent-image-provenance.md). The prompt suffix shown is find.py's text at ${prompt.commit.slice(0, 7)}, the commit that pinned this workload.`, href: AGENT_DOCKERFILE },
     { text: "Anthropic's API for the model name. The model in the transcripts is what the API reported to Claude Code through the sentinel service; Anthropic signs nothing here." },
     { text: "The operator's private-input disk. It carries the request, the inputs (env TURN and TREE_0..7) and the Claude credential, and is not measured. Only find.py's in-guest check that the inputs hash to request.inputs_sha256 binds them to the attestation." },
   ];

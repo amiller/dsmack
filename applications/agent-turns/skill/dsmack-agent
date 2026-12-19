@@ -253,18 +253,55 @@ def bundle(request, tree):
     return tar({'request.json': request, 'tree.tar': tree, **{'helpers/' + n: p.read_bytes() for n, p in HELPERS.items()}})
 
 
+def recording(record):
+    """C and the files of the recording of the record turn in `record`, decrypted in memory with RECORDING_KEY."""
+    c = json.loads((record/'artifacts/verdict').read_bytes())['recording']['C']
+    raw = subprocess.run(['age', '-d', '-i', str(RECORDING_KEY), str(record/'artifacts/recording-enc')], check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+        files = {m.name: t.extractfile(m).read() for m in t.getmembers()}
+    find.require(find.sha(find.canonical([[n, find.sha(b)] for n, b in files.items()])) == c, 'the decrypted recording is not the record turn\'s C')
+    return c, files
+
+
+def leak(args):
+    """Search every file of a view's card (a directory or bundle) for each line of the recording's pages that the view
+    did not stage as a line range, and for each page's URL, as raw text and JSON-escaped. A file staged whole counts as
+    not staged line by line. Prints the card file, first byte offset and page line of each hit, never its text; exits 1 on a hit."""
+    if args.card.is_file():
+        with tarfile.open(args.card) as t:
+            card = {m.name: t.extractfile(m).read() for m in t.getmembers() if m.isfile()}
+    else:
+        card = {str(p.relative_to(args.card)): p.read_bytes() for p in sorted(args.card.rglob('*')) if p.is_file()}
+    c, files = recording(args.against.resolve())
+    find.require(json.loads(card['request.json'])['recording']['C'] == c, 'the card is not a view of this recording')
+    ranges = [re.fullmatch(r'(\d+)/text\.txt:(\d+)-(\d+)', s) for s in json.loads(card['verdict'])['staged']]
+    staged = {(m[1], n) for m in ranges if m for n in range(int(m[2]), int(m[3]) + 1)}
+    pages = {n.split('/')[0]: files[n].decode().split('\n') for n in files if n.endswith('/text.txt')}
+    shown = {lines[n - 1] for page, n in staged for lines in [pages[page]]}
+    # Lines under 8 characters ("Ultra", "$", "1") match unrelated bytes everywhere.
+    needles = [(f'{page}/text.txt line {n}', line) for page, lines in sorted(pages.items()) for n, line in enumerate(lines, 1)
+               if len(line.strip()) >= 8 and (page, n) not in staged and line not in shown]
+    needles += [(f'{n.split("/")[0]}/page.json url', json.loads(files[n])['url']) for n in sorted(files) if n.endswith('/page.json')]
+    hits = 0
+    for name, body in card.items():
+        for label, text in needles:
+            forms = {text.encode(), json.dumps(text, ensure_ascii=False)[1:-1].encode(), json.dumps(text)[1:-1].encode()}
+            found = sorted(m.start() for f in forms for m in re.finditer(re.escape(f), body))
+            if found:
+                hits += 1
+                print(f'{name} offset {found[0]} ({len(found)} times): {label}')
+    print(f'{hits} hits of {len(needles)} unstaged lines of 8+ characters and URLs in {len(card)} card files', file=sys.stderr)
+    sys.exit(hits > 0)
+
+
 def view_tree(record, patterns):
     """A view's inputs, in memory only: `index`, the recording's [[path, sha256], ...], `files/`, the files of it matching
     patterns (all if none; never a salts.json), and for each pattern NNN/text.txt:A-B, `lines/NNN/lines.json` and
     `lines/NNN/text.txt:A-B`, the lines A to B (1-based) with their salts. The recording is the record turn's
     recording-enc decrypted with RECORDING_KEY and must hash to the C its verdict gives. Returns the tree as
     {path: bytes}, its tree_digest and the request's `recording`."""
-    c = json.loads((record/'artifacts/verdict').read_bytes())['recording']['C']
-    raw = subprocess.run(['age', '-d', '-i', str(RECORDING_KEY), str(record/'artifacts/recording-enc')], check=True, capture_output=True).stdout
-    with tarfile.open(fileobj=io.BytesIO(raw)) as t:
-        files = {m.name: t.extractfile(m).read() for m in t.getmembers()}
+    c, files = recording(record)
     index = [[n, find.sha(b)] for n, b in files.items()]
-    find.require(find.sha(find.canonical(index)) == c, 'the decrypted recording is not the record turn\'s C')
     ranges = [m.groups() for m in map(re.compile(r'(\d+)/text\.txt:(\d+)-(\d+)').fullmatch, patterns) if m]
     globs = [p for p in patterns if not re.fullmatch(r'\d+/text\.txt:\d+-\d+', p)]
     tree = {'index': find.canonical(index)} | {'files/' + n: b for n, b in files.items() if not n.endswith('salts.json')
@@ -412,6 +449,10 @@ def main():
     p.add_argument('--note', help='the card maker\'s note on it (not checked)')
     p.add_argument('--tar', action='store_true', help='also write the card bundle OUT/card.tar')
     p.set_defaults(func=card)
+    p = sub.add_parser('leak', help='search a view\'s card for recorded page lines and URLs it did not stage')
+    p.add_argument('card', type=Path, metavar='CARD', help='a card directory or bundle')
+    p.add_argument('--against', type=Path, required=True, metavar='RECORD_OUT', help='the record turn\'s OUT')
+    p.set_defaults(func=leak)
     sub.add_parser('doctor', help='check the Mac for run without launching').set_defaults(func=doctor)
     args = parser.parse_args()
     args.func(args)

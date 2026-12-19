@@ -36,7 +36,7 @@ This journey ran on 18 December 2026.
 
    ```
    dsmack-agent run --tab-secret claude --runs 3 --tools 'Read,Bash(tt:*)' \
-     --prompt 'Which Claude plan is this account currently subscribed to and paying for?' \
+     --prompt 'Which Claude plan is this account currently subscribed to and paying for? Quote only what the answer needs.' \
      --answers 'Free,Pro,Max,Ultra,Team,Enterprise,unclear'
    ```
 
@@ -63,14 +63,16 @@ Later, as often as he likes, Andrew decrypts the recording on his laptop and sta
 
 So Andrew can record billing, invoices and account settings today, and decide next month to present only "Ultra" to one reader and "paid every month since January" to another. A view can only use what the recording captured, which is a reason to record generously.
 
+On 2026-12-19 a record run snapped three claude.ai pages (billing twice, account settings) into one recording, and a view over its three text files answered "Ultra" in 3 of 3 runs. The fixture cards `record-fixture`, `view-fixture-user` (alice) and `view-fixture-country` (US) in `applications/card-verifier/cards/` show the same chain on a test tab. A brief that names each page and command keeps a record run short; open-ended briefs on claude.ai ran past the turn and time bounds.
+
 ```sh
 python3 applications/tab-teleport/sender/teleport.py --browser chrome --domain claude.ai --url https://claude.ai/settings/billing --emit \
   | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude-rec.json'
 DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --record claude-rec --tools 'Bash(tt:*)' \
-  --prompt 'Record https://claude.ai/settings/billing (the plan and every invoice listed) and the account settings page.' \
+  --prompt 'The browser starts on https://claude.ai/settings/billing. Run `tt snap` there, then `tt scroll 10` and `tt snap` once more for the invoice list. Then `tt open https://claude.ai/settings/account` and `tt snap`. Do nothing else and do not leave claude.ai.' \
   --out local-data/claude-record-1
 DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --view local-data/claude-record-1 --stage '*/text.txt' \
-  --prompt 'Which Claude plan is this account currently subscribed to and paying for?' \
+  --prompt 'Which Claude plan is this account currently subscribed to and paying for? Quote only what the answer needs.' \
   --answers Free,Pro,Max,Ultra,Team,Enterprise,unclear --runs 3 --tools Read,Grep,Glob --out local-data/claude-view-plan-1
 ```
 

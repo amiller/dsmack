@@ -251,9 +251,9 @@ Build both workloads from the browser build above with `$M workload --image imag
 ```sh
 python3 applications/tab-teleport/sender/teleport.py --browser chrome --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude-rec.json'
 DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --record claude-rec --tools 'Bash(tt:*)' \
-  --prompt 'Record https://claude.ai/settings/billing (the plan and every invoice listed) and the account settings page.' --out local-data/claude-record-1
+  --prompt 'The browser starts on https://claude.ai/settings/billing. Run `tt snap` there, then `tt scroll 10` and `tt snap` once more for the invoice list. Then `tt open https://claude.ai/settings/account` and `tt snap`. Do nothing else and do not leave claude.ai.' --out local-data/claude-record-1
 DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --view local-data/claude-record-1 --stage '*/text.txt' \
-  --prompt 'Which Claude plan is this account currently subscribed to and paying for?' --answers Free,Pro,Max,Ultra,Team,Enterprise,unclear \
+  --prompt 'Which Claude plan is this account currently subscribed to and paying for? Quote only what the answer needs.' --answers Free,Pro,Max,Ultra,Team,Enterprise,unclear \
   --runs 3 --tools Read,Grep,Glob --out local-data/claude-view-plan-1
 ```
 

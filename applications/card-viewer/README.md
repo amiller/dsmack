@@ -6,7 +6,7 @@ build in CDRegistry, and the launch. It also builds a tar to discuss the card cr
 
     python3 -m http.server -d ../.. 8000    # serve the repo root
     open http://127.0.0.1:8000/applications/card-viewer/#bounty-payee
-    node test.mjs                            # same checks in node, plus a tampered verdict
+    node test.mjs [card]                     # same checks in node, plus a tampered verdict
 
 Cards live in `cards/<name>/`: `card.json` (the line, pins and chain), the turn's `request.json`, `verdict`,
 `attestation`, transcripts, and the launch files from the run's `out/`.

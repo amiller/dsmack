@@ -32,13 +32,13 @@ SELECTOR = 'agent-turns-edit-v1'
 # On the Mac, each workload's dir holds runner/ (DsmackRunner.app, enrollment/, runtime/ with the disk templates and
 # gvproxy, base/) and workload/ (workload.img and compose-manifest.json from mac.py workload, image sha256:d4fcf41e…);
 # turns run in t/<id>. Keyed by the request's runs for a question (mac.py workload --question-runs N), None for an edit,
-# 'browser' for a 3-run browser question (mac.py workload --question-runs 3 --browser, agent image sha256:35fd44e4…).
+# 'browser' for a 3-run browser question (mac.py workload --question-runs 3 --browser, agent image sha256:8d9dd445…).
 WORKLOADS = {None: ('dsmack-agent-turns-20261121', 'cd747238c3cfadbf9da00cce304c219f40d87fcacb80c6d49a2ca8e34104dcd4',
                     '414aad9924caf6191623abd57fa23a423f8f36a66320064a01bc4158e4f5642b'),
              3: ('dsmack-agent-question-20261218', 'a503c76072427c05cc7ba601d818ecef1e4dac4c5640029bd43140b4a177b1df',
                  'c5821010669495c84fb269891098a55d771ac9036ae4404ad89be6bd30b9468b'),
-             'browser': ('dsmack-agent-browser-20261218', 'd5ea61b9a9fcda3a8512b2bb7b741691004f2230d620d5980b261f2ebba18a09',
-                         '6aacbf8186cc2b038dc64ad6542cce465c7eb52f0b651338c01999e8e7c4acbf')}
+             'browser': ('dsmack-agent-browser-20261218', 'b94885c2d579b9c40373ca28388d647eadc76517d4ca4a9da8dd576a94558285',
+                         '59070b05f94b75b4e18abe18b251fc18296df58561cd46b56e24f7e7b9efecd7')}
 CDHASH = '0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f'
 OS_IMAGE = '8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030'
 # The one-year inference-only token from `claude setup-token`, mode 0600.

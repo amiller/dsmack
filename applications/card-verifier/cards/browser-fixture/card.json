@@ -1,0 +1,12 @@
+{
+  "card": "dsmack.agent-check/2",
+  "title": "Which user is logged in on a teleported fixture tab?",
+  "source": {"made_by": "https://github.com/amiller/dsmack/blob/fc49c789ec545a8fa4836f443b7b69dcacc73dc4/applications/tab-teleport/browser/fixture.py"},
+  "pins": {
+    "runner_cdhash": "0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f",
+    "os_image": "8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030",
+    "manifest": "b94885c2d579b9c40373ca28388d647eadc76517d4ca4a9da8dd576a94558285"
+  },
+  "chain": {"id": 84532, "attest": "0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e", "canary": "0x95afFDb230772F350dF71d1DF5597FCC69a690D3"},
+  "evidence_block": {"number": 73591110, "hash": "0xe56ab3c27f75998b5dcc3646970d0a4ef1f90e50f90fd1e0ce3d013367df1783"}
+}

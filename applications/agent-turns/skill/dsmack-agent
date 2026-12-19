@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import urllib.request
 import uuid
 
 TURNS = Path(__file__).resolve().parents[1]
@@ -28,6 +29,8 @@ CLI_VERSION, CLI_SHA256 = '2.1.187', 'b49be8a5e565bf2d45b50d2de62017b25462131acc
 # The snapshot tar travels base64-encoded in a private env value; the guest caps all env values at 1 MiB in total.
 MAX_INPUTS = 640 << 10
 MAC = os.environ.get('DSMACK_MAC_HOST')
+# The request binds the latest block of the chain holding the registries, so the attestation shows the turn ran after it.
+BASE_SEPOLIA_RPC = 'https://base-sepolia-rpc.publicnode.com'
 SELECTOR = 'agent-turns-edit-v1'
 # On the Mac, each workload's dir holds runner/ (DsmackRunner.app, enrollment/, runtime/ with the disk templates and
 # gvproxy, base/) and workload/ (workload.img and compose-manifest.json from mac.py workload, image sha256:d4fcf41e…);
@@ -220,6 +223,12 @@ def bundle(request, inputs):
     return raw.getvalue()
 
 
+def latest_block():
+    body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'eth_getBlockByNumber', 'params': ['latest', False]}).encode()
+    block = json.load(urllib.request.urlopen(urllib.request.Request(BASE_SEPOLIA_RPC, body, {'content-type': 'application/json'}), timeout=30))['result']
+    return {'number': int(block['number'], 16), 'hash': block['hash']}
+
+
 def run(args):
     find.require(MAC, 'set DSMACK_MAC_HOST (README.md, Dispatch to the Mac)')
     find.require(bool(args.repo) != bool(args.tab_secret), 'give --repo or --tab-secret')
@@ -234,7 +243,7 @@ def run(args):
     question |= {'tab': True} if args.tab_secret else {}
     digest = find.tree_digest(out/'inputs') if args.tab_secret else snapshot(args.repo.resolve(), out/'inputs')
     request = turn.canonical({'schema': 'dsmack-agent-turn/1', 'agent': agent, 'prompt': args.prompt,
-                              'inputs_sha256': digest, 'state_in': None, **question})
+                              'inputs_sha256': digest, 'state_in': None, 'bound_block': latest_block(), **question})
     (out/'request.json').write_bytes(request)
     print('out:', out, file=sys.stderr)
     record = mac(request, out/'inputs', out, 'browser' if args.tab_secret else args.runs if args.answers else None, args.tab_secret)

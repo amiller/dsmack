@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent-check card verification</title>
+<style>
+:root{color-scheme:light dark;--mute:light-dark(#555,#aaa);--line:light-dark(#ddd,#333);--ok:light-dark(#0a6b3a,#5fd39a);--bad:light-dark(#b0101a,#ff7a7f)}
+body{margin:0;font:15px/1.5 system-ui,sans-serif}
+main{max-width:920px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 8px}h2{font-size:18px;margin:28px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.row{border-bottom:1px solid var(--line);padding:10px 0}
+.row b{display:inline-block;min-width:3.5em}.pass b{color:var(--ok)}.FAIL b{color:var(--bad)}.fact b{color:var(--mute)}
+dl{display:grid;grid-template-columns:minmax(9em,auto) 1fr;gap:2px 12px;margin:6px 0 0;font-size:13px}
+dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:light-dark(#f5f5f5,#1a1a1a);padding:10px}
+.err{color:var(--bad);font-size:13px}.mute{color:var(--mute)}code{font-size:13px}
+li{margin:4px 0}table{border-collapse:collapse;font-size:13px}td{padding:2px 8px 2px 0;vertical-align:top;overflow-wrap:anywhere}
+</style>
+</head>
+<body><main>
+<p class="mute" id="status">Verifying the card against Base Sepolia…</p>
+<h1 id="head"></h1>
+<p id="claim"></p>
+<p class="mute" id="meta"></p>
+<h2 id="prompt-h">Prompt the agent was given</h2>
+<p class="mute" id="prompt-note"></p>
+<pre id="prompt"></pre>
+<h2>Layer by layer: what is checked, the values, and the result</h2>
+<div id="layers"></div>
+<h2>Input files and their sha256, in tree_digest order</h2>
+<table id="inputs"></table>
+<h2>What each run did, from its transcript</h2>
+<div id="runs"></div>
+<h2>The compose manifest the guest ran</h2>
+<pre id="manifest"></pre>
+<h2>What this verification trusts without checking</h2>
+<ul id="trusted"></ul>
+<h2>What this verification does not establish</h2>
+<ul id="unchecked"></ul>
+<h2>Discussion bundle for your own agent</h2>
+<p>The tar holds the card, its evidence, this report as text, the input files and the verifier source. Attach it in your private agent and start from <code>DISCUSS.md</code>, which lists the trusted and unchecked items above.</p>
+<button id="tar">Download discussion bundle</button>
+</main>
+<script type="module">
+import { verifyCard, text, discuss, manifestLines, preview, RPC } from "./verify.mjs";
+const name = location.hash.slice(1) || "bounty-payee", base = new URL(`./cards/${name}/`, location.href);
+const rpc = new URLSearchParams(location.search).get("rpc") ?? RPC;
+const get = async (p) => { const r = await fetch(new URL(p, base)); if (!r.ok) throw new Error(`${p}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
+const $ = (i) => document.getElementById(i), el = (tag, txt, attrs = {}) => Object.assign(document.createElement(tag), { textContent: txt ?? "" }, attrs);
+const link = (txt, href) => href ? el("a", txt, { href }) : el("span", txt);
+const r = await verifyCard(get, { rpc }).catch((e) => { $("status").textContent = `Card "${name}" could not be verified: ${e.message || e}`; throw e; });
+document.title = `Card: ${r.card.title}`;
+$("status").textContent = `Card "${name}" (title from card.json, not checked): ${r.card.title}`;
+$("head").textContent = `${r.request.agent.model} answered "${r.verdict.answer}" in ${r.verdict.run_answers.filter((x) => x === r.verdict.answer).length} of ${r.request.runs} runs; ${r.counts.passed} checks passed, ${r.counts.failed} failed`;
+$("claim").textContent = r.claim;
+$("meta").textContent = `Registry state read at Base Sepolia block ${r.block.number}${r.block.time ? ` (${new Date(r.block.time * 1000).toISOString()})` : ""} over ${r.rpc}. ${r.counts.stated} layers state facts and are not counted as checks.`;
+$("prompt-h").textContent = `Prompt the agent was given: request.prompt plus find.py's suffix at ${r.prompt.commit.slice(0, 7)}`;
+$("prompt-note").append("The suffix is find.py ", link("prompt()", r.prompt.href), ` as of ${r.prompt.commit.slice(0, 7)}, the commit that pinned this workload. The transcripts do not record the prompt, and the find.py inside the agent image cannot yet be rebuilt from public sources.`);
+$("prompt").textContent = r.prompt.text;
+for (const l of r.layers) {
+  const tag = l.ok === true ? "pass" : l.ok === false ? "FAIL" : "fact", row = el("div", "", { className: "row " + tag }), dl = el("dl");
+  row.append(el("b", tag), el("strong", l.layer + ": "), el("span", l.what));
+  for (const [k, v, href] of l.values) { const dd = el("dd"); dd.append(link(v, href)); dl.append(el("dt", k), dd); }
+  row.append(dl);
+  if (l.error) row.append(el("div", "Failed: " + l.error, { className: "err" }));
+  $("layers").append(row);
+}
+for (const x of r.inputs) { const tr = el("tr"), td = el("td"); td.append(link(x.path, x.href ?? new URL(x.bundled, base).href)); tr.append(el("td", x.sha256 ?? "", { className: "mute" }), td); $("inputs").append(tr); }
+for (const run of r.runs) {
+  const d = el("details", "", { open: true });
+  d.append(el("summary", `Run ${run.n}: answered "${run.answer}", ${run.models.join(", ")}, Claude Code ${run.version}, ${run.turns} turns, ${run.thinking.length} thinking blocks (${run.thinking.every((t) => !t.thinking) ? "empty in the transcript" : "with text"})`));
+  const ol = el("ol");
+  for (const c of run.calls) { const li = el("li"); li.append(el("code", `${c.name} ${c.args}`), el("div", preview(c.result), { className: "mute" })); ol.append(li); }
+  d.append(ol, el("p", "Rationale: " + (run.rationale ?? "")), el("p", "Citations: " + (run.citations ?? []).map((c) => `${c.path}:${c.line}`).join(", "), { className: "mute" }));
+  $("runs").append(d);
+}
+$("manifest").textContent = manifestLines(r.manifest, r.compose).join("\n");
+for (const [id, xs] of [["trusted", r.trusted], ["unchecked", r.unchecked]]) for (const t of xs) { const li = el("li", t.text + " "); if (t.href) li.append(link("(source)", t.href)); $(id).append(li); }
+// Minimal ustar writer for the discussion bundle.
+const tar = (files) => { const enc = new TextEncoder(), parts = [];
+  for (const [n, data] of files) { const h = new Uint8Array(512), put = (s, o) => h.set(enc.encode(s), o);
+    put(n, 0); put("0000644\0", 100); put("0000000\0", 108); put("0000000\0", 116); put(data.length.toString(8).padStart(11, "0") + "\0", 124);
+    put("00000000000\0", 136); put("        ", 148); put("0", 156); put("ustar\0" + "00", 257);
+    put(h.reduce((s, x) => s + x, 0).toString(8).padStart(6, "0") + "\0 ", 148);
+    parts.push(h, data, new Uint8Array((512 - data.length % 512) % 512)); }
+  return new Blob([...parts, new Uint8Array(1024)]); };
+$("tar").onclick = async () => { const enc = new TextEncoder(), src = async (p) => new Uint8Array(await (await fetch(p)).arrayBuffer());
+  const files = [["DISCUSS.md", enc.encode(discuss(r))], ["report.txt", enc.encode(text(r))], ["checks.json", enc.encode(JSON.stringify(r.layers, null, 2))],
+    ...await Promise.all(["card.json", "inputs.txt"].map(async (n) => [n, await get(n)])), ...Object.entries(r.files),
+    ...await Promise.all(r.inputs.map(async (x) => [x.bundled, await get(x.bundled)])),
+    ...await Promise.all(["verify.mjs", "attest.mjs", "README.md"].map(async (n) => ["verifier/" + n, await src("./" + n)]))];
+  const a = el("a", "", { href: URL.createObjectURL(tar(files)), download: `card-${name}.tar` }); a.click(); };
+</script>
+</body>
+</html>

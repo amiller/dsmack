@@ -12,6 +12,7 @@ from fnmatch import fnmatch
 import io
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import shlex
 import shutil
@@ -32,6 +33,9 @@ MAX_INPUTS = 640 << 10
 MAC = os.environ.get('DSMACK_MAC_HOST')
 # The request binds the latest block of the chain holding the registries, so the attestation shows the turn ran after it.
 BASE_SEPOLIA_RPC = 'https://base-sepolia-rpc.publicnode.com'
+# A card's evidence block is the newest block both of the verifier's built-in RPCs have (RPCS in card-verifier/verify.mjs).
+RPCS = ('https://sepolia.base.org', 'https://base-sepolia.rpc.sentio.xyz')
+CHAIN = {'id': 84532, 'attest': '0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e', 'canary': '0x95afFDb230772F350dF71d1DF5597FCC69a690D3'}
 SELECTOR = 'agent-turns-edit-v1'
 # On the Mac, each workload's dir holds runner/ (DsmackRunner.app, enrollment/, runtime/ with the disk templates and
 # gvproxy, base/) and workload/ (workload.img and compose-manifest.json from mac.py workload, image sha256:d4fcf41e…);
@@ -249,27 +253,120 @@ def bundle(request, tree):
     return tar({'request.json': request, 'tree.tar': tree, **{'helpers/' + n: p.read_bytes() for n, p in HELPERS.items()}})
 
 
-def view_tree(record, patterns):
-    """A view's inputs, in memory only: `index`, the recording's [[path, sha256], ...], and `files/`, the files of it
-    matching patterns (all if none). The recording is the record turn's recording-enc decrypted with RECORDING_KEY and
-    must hash to the C its verdict gives. Returns the tree, its tree_digest and the request's `recording`."""
+def recording(record):
+    """C and the files of the recording of the record turn in `record`, decrypted in memory with RECORDING_KEY."""
     c = json.loads((record/'artifacts/verdict').read_bytes())['recording']['C']
     raw = subprocess.run(['age', '-d', '-i', str(RECORDING_KEY), str(record/'artifacts/recording-enc')], check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(raw)) as t:
         files = {m.name: t.extractfile(m).read() for m in t.getmembers()}
+    find.require(find.sha(find.canonical([[n, find.sha(b)] for n, b in files.items()])) == c, 'the decrypted recording is not the record turn\'s C')
+    return c, files
+
+
+def leak(args):
+    """Search every file of a view's card (a directory or bundle) for each line of the recording's pages that the view
+    did not stage as a line range, and for each page's URL, as raw text and JSON-escaped. A file staged whole counts as
+    not staged line by line. Prints the card file, first byte offset and page line of each hit, never its text; exits 1 on a hit."""
+    if args.card.is_file():
+        with tarfile.open(args.card) as t:
+            card = {m.name: t.extractfile(m).read() for m in t.getmembers() if m.isfile()}
+    else:
+        card = {str(p.relative_to(args.card)): p.read_bytes() for p in sorted(args.card.rglob('*')) if p.is_file()}
+    c, files = recording(args.against.resolve())
+    find.require(json.loads(card['request.json'])['recording']['C'] == c, 'the card is not a view of this recording')
+    ranges = [re.fullmatch(r'(\d+)/text\.txt:(\d+)-(\d+)', s) for s in json.loads(card['verdict'])['staged']]
+    staged = {(m[1], n) for m in ranges if m for n in range(int(m[2]), int(m[3]) + 1)}
+    pages = {n.split('/')[0]: files[n].decode().split('\n') for n in files if n.endswith('/text.txt')}
+    shown = {lines[n - 1] for page, n in staged for lines in [pages[page]]}
+    # Lines under 8 characters ("Ultra", "$", "1") match unrelated bytes everywhere.
+    needles = [(f'{page}/text.txt line {n}', line) for page, lines in sorted(pages.items()) for n, line in enumerate(lines, 1)
+               if len(line.strip()) >= 8 and (page, n) not in staged and line not in shown]
+    needles += [(f'{n.split("/")[0]}/page.json url', json.loads(files[n])['url']) for n in sorted(files) if n.endswith('/page.json')]
+    hits = 0
+    for name, body in card.items():
+        for label, text in needles:
+            forms = {text.encode(), json.dumps(text, ensure_ascii=False)[1:-1].encode(), json.dumps(text)[1:-1].encode()}
+            found = sorted(m.start() for f in forms for m in re.finditer(re.escape(f), body))
+            if found:
+                hits += 1
+                print(f'{name} offset {found[0]} ({len(found)} times): {label}')
+    print(f'{hits} hits of {len(needles)} unstaged lines of 8+ characters and URLs in {len(card)} card files', file=sys.stderr)
+    sys.exit(hits > 0)
+
+
+def view_tree(record, patterns):
+    """A view's inputs, in memory only: `index`, the recording's [[path, sha256], ...], `files/`, the files of it matching
+    patterns (all if none; never a salts.json), and for each pattern NNN/text.txt:A-B, `lines/NNN/lines.json` and
+    `lines/NNN/text.txt:A-B`, the lines A to B (1-based) with their salts. The recording is the record turn's
+    recording-enc decrypted with RECORDING_KEY and must hash to the C its verdict gives. Returns the tree as
+    {path: bytes}, its tree_digest and the request's `recording`."""
+    c, files = recording(record)
     index = [[n, find.sha(b)] for n, b in files.items()]
-    find.require(find.sha(find.canonical(index)) == c, 'the decrypted recording is not the record turn\'s C')
-    tree = {'index': find.canonical(index)} | {'files/' + n: b for n, b in files.items() if not patterns or any(fnmatch(n, p) for p in patterns)}
+    ranges = [m.groups() for m in map(re.compile(r'(\d+)/text\.txt:(\d+)-(\d+)').fullmatch, patterns) if m]
+    globs = [p for p in patterns if not re.fullmatch(r'\d+/text\.txt:\d+-\d+', p)]
+    tree = {'index': find.canonical(index)} | {'files/' + n: b for n, b in files.items() if not n.endswith('salts.json')
+                                               and (not patterns or any(fnmatch(n, p) for p in globs))}
+    for page, a, b in ranges:
+        a, b, lines = int(a), int(b), files[f'{page}/text.txt'].split(b'\n')
+        find.require(1 <= a <= b <= len(lines), f'{page}/text.txt has {len(lines)} lines')
+        tree[f'lines/{page}/lines.json'] = files[f'{page}/lines.json']
+        tree[f'lines/{page}/text.txt:{a}-{b}'] = find.canonical({'lines': [l.decode() for l in lines[a - 1:b]],
+                                                                 'salts': json.loads(files[f'{page}/salts.json'])[a - 1:b]})
     find.require(len(tree) > 1, 'no recording file matches --stage')
     rows = sorted(([n, find.sha(b)] for n, b in tree.items()), key=lambda r: PurePosixPath(r[0]).parts)
-    return (tar(tree, format=tarfile.USTAR_FORMAT), find.sha(find.canonical(rows)),
-            {'C': c, 'record_attestation': find.file_sha(record/'artifacts/attestation')})
+    return tree, find.sha(find.canonical(rows)), {'C': c, 'record_attestation': find.file_sha(record/'artifacts/attestation')}
+
+
+# sepolia.base.org refuses urllib's default User-Agent.
+def rpc(url, method, params):
+    body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}).encode()
+    return json.load(urllib.request.urlopen(urllib.request.Request(url, body, {'content-type': 'application/json', 'user-agent': 'dsmack-agent'}), timeout=30))['result']
 
 
 def latest_block():
-    body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'eth_getBlockByNumber', 'params': ['latest', False]}).encode()
-    block = json.load(urllib.request.urlopen(urllib.request.Request(BASE_SEPOLIA_RPC, body, {'content-type': 'application/json'}), timeout=30))['result']
+    block = rpc(BASE_SEPOLIA_RPC, 'eth_getBlockByNumber', ['latest', False])
     return {'number': int(block['number'], 16), 'hash': block['hash']}
+
+
+def evidence_block():
+    n = min(int(rpc(u, 'eth_blockNumber', []), 16) for u in RPCS)
+    hashes = {rpc(u, 'eth_getBlockByNumber', [hex(n), False])['hash'] for u in RPCS}
+    find.require(len(hashes) == 1, f'the RPCs disagree on block {n}')
+    return {'number': n, 'hash': hashes.pop()}
+
+
+def card_files(out, source):
+    """The card of the turn in OUT (card-verifier/README.md), as {name: bytes}. A view's holds its record's card in
+    record/, from OUT/record, which run --view links to the record's OUT."""
+    manifest = find.file_sha(out/'out/compose-manifest.bin')
+    find.require(manifest in [m for _, m, _ in WORKLOADS.values()], f'manifest {manifest} is none of WORKLOADS')
+    card = {'card': 'dsmack.agent-check/2', 'source': source, 'pins': {'runner_cdhash': CDHASH, 'os_image': OS_IMAGE, 'manifest': manifest},
+            'chain': CHAIN, 'evidence_block': evidence_block()}
+    inputs = sorted(p for p in (out/'inputs').rglob('*') if p.is_file()) if (out/'inputs').exists() else []
+    files = {'card.json': json.dumps(card, indent=2).encode() + b'\n', 'request.json': (out/'request.json').read_bytes(),
+             **{n: (out/'artifacts'/n).read_bytes() for n in ['verdict', 'attestation'] + sorted(p.name for p in (out/'artifacts').glob('run-*-transcript'))},
+             **{n: (out/'out'/n).read_bytes() for n in ('compose-manifest.bin', 'launch-client-data.bin', 'launch-assertion.cbor')},
+             'inputs.txt': ''.join(f'inputs/{p.relative_to(out/"inputs")}\n' for p in inputs).encode(),
+             **{f'inputs/{p.relative_to(out/"inputs")}': p.read_bytes() for p in inputs}}
+    recording = json.loads(files['request.json']).get('recording')
+    if recording:
+        find.require(find.file_sha(out/'record/artifacts/attestation') == recording['record_attestation'], 'OUT/record is not the record this view names')
+        files |= {'record/' + n: b for n, b in card_files(out/'record', source).items()}
+    return files
+
+
+def card(args):
+    """Write OUT/card/, and with --tar the bundle OUT/card.tar that the verifier page opens."""
+    out = args.out.resolve()
+    files = card_files(out, {k: v for k, v in (('made_by', args.made_by), ('note', args.note)) if v})
+    if (out/'card').exists():
+        shutil.rmtree(out/'card')
+    for name, body in files.items():
+        (out/'card'/name).parent.mkdir(parents=True, exist_ok=True)
+        (out/'card'/name).write_bytes(body)
+    if args.tar:
+        (out/'card.tar').write_bytes(tar(files | {'BUNDLE_FORMAT': b'dsmack.card-bundle/1\n'}, format=tarfile.USTAR_FORMAT))
+    print(out/'card', file=sys.stderr)
 
 
 def run(args):
@@ -284,8 +381,14 @@ def run(args):
              'wall_seconds': args.wall_seconds, 'settings': {'disableAllHooks': True}}
     question = {'answers': args.answers.split(','), 'runs': args.runs, 'aggregate': args.aggregate} if args.answers else {}
     if args.view:
-        tree, digest, question['recording'] = view_tree(args.view.resolve(), args.stage.split(',') if args.stage else [])
-        kind = 'view'
+        staged, digest, question['recording'] = view_tree(args.view.resolve(), args.stage.split(',') if args.stage else [])
+        tree, kind = tar(staged, format=tarfile.USTAR_FORMAT), 'view'
+        (out/'record').symlink_to(args.view.resolve())
+        # What the view saw, but the index, goes in its card.
+        for name, body in staged.items():
+            if name != 'index':
+                (out/'inputs'/name).parent.mkdir(parents=True, exist_ok=True)
+                (out/'inputs'/name).write_bytes(body)
     elif args.repo:
         (out/'inputs').mkdir()
         digest = snapshot(args.repo.resolve(), out/'inputs')
@@ -305,6 +408,7 @@ def run(args):
         verdict = json.loads((out/'artifacts/verdict').read_bytes())
         find.require(find.file_sha(out/'artifacts/recording-enc') == verdict['recording']['sha256'], 'recording-enc is not the verdict\'s')
     if args.answers or args.record:
+        card(args)
         return print((out/'artifacts'/'verdict').read_text())
     patch = out/'artifacts'/'patch'
     subprocess.run(['git', '-C', str(args.repo), 'apply', '--check', str(patch)], check=True)
@@ -323,8 +427,9 @@ def main():
                    'into a recording encrypted to ' + str(RECORDING_KEY) + '; --prompt says which pages; give --tools \'Bash(tt:*)\'')
     p.add_argument('--view', type=Path, metavar='RECORD_OUT', help='instead of --repo: a 3-run question about the recording of '
                    'the record turn in RECORD_OUT, decrypted here and staged on the Mac for the one run; give --tools Read,Grep,Glob')
-    p.add_argument('--stage', help='with --view: comma-separated globs of the recording files the view sees (default all), '
-                   'such as \'*/text.txt\'; the verdict names them')
+    p.add_argument('--stage', help='with --view: comma-separated globs of the recording files the view sees whole (default '
+                   'all), such as \'*/text.txt\', and line ranges of a page\'s text, such as \'002/text.txt:14-22\'; the '
+                   'verdict names them, and the card holds them')
     p.add_argument('--prompt', required=True)
     p.add_argument('--out', type=Path, required=True, help='new local directory for the request and artifacts')
     p.add_argument('--tools', default='Read,Grep,Glob,Edit,Write')
@@ -334,7 +439,20 @@ def main():
     p.add_argument('--answers', help='comma-separated answer enum; makes a read-only question turn instead of an edit')
     p.add_argument('--runs', type=int, default=1)
     p.add_argument('--aggregate', default='unanimous', choices=['unanimous', 'majority'])
+    p.add_argument('--made-by', help='a link the card names as the origin of what the agent read (card.json source; not checked)')
+    p.add_argument('--note', help='the card maker\'s note on it (card.json source; not checked)')
+    p.add_argument('--tar', action='store_true', help='also write the card bundle OUT/card.tar')
     p.set_defaults(func=run)
+    p = sub.add_parser('card', help='write OUT/card/, the verifier\'s card of a question, record or view turn')
+    p.add_argument('out', type=Path, metavar='OUT')
+    p.add_argument('--made-by', help='a link the card names as the origin of what the agent read (not checked)')
+    p.add_argument('--note', help='the card maker\'s note on it (not checked)')
+    p.add_argument('--tar', action='store_true', help='also write the card bundle OUT/card.tar')
+    p.set_defaults(func=card)
+    p = sub.add_parser('leak', help='search a view\'s card for recorded page lines and URLs it did not stage')
+    p.add_argument('card', type=Path, metavar='CARD', help='a card directory or bundle')
+    p.add_argument('--against', type=Path, required=True, metavar='RECORD_OUT', help='the record turn\'s OUT')
+    p.set_defaults(func=leak)
     sub.add_parser('doctor', help='check the Mac for run without launching').set_defaults(func=doctor)
     args = parser.parse_args()
     args.func(args)

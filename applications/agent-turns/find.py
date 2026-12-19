@@ -289,15 +289,35 @@ def record(spec, output, cli, endpoint):
 
 
 def view_inputs(inputs, c):
-    """A view's inputs are `index`, the recording's [[path, sha256], ...] whose canonical sha256 is C, and `files/`, the
-    files of it the user staged. The agent sees only `files/`; the verdict names them."""
+    """A view's inputs are `index`, the recording's [[path, sha256], ...] whose canonical sha256 is C, `files/`, the
+    files of it the user staged whole, and `lines/NNN/`, the page NNN's lines.json and, for each staged range A-B of its
+    text.txt, `text.txt:A-B` holding those lines and their salts. Each staged line must hash with its salt to its entry
+    in lines.json (sha256(salt || line), lines split on \\n), and lines.json must be in the index. The agent sees only
+    `files/`, with each range as files/NNN/text.txt:A-B holding the lines alone; the verdict names the files and ranges."""
     index = json.loads((inputs/'index').read_bytes())
     require(sha(canonical(index)) == c, 'recording index is not C')
     (inputs/'index').unlink()
     files = inputs/'files'
+    files.mkdir(exist_ok=True)
     staged = [[str(p.relative_to(files)), file_sha(p)] for p in sorted(files.rglob('*')) if not p.is_dir()]
-    require(staged and all(row in index for row in staged), 'staged file not in the recording')
-    return files, [path for path, _ in staged]
+    require(all(row in index for row in staged), 'staged file not in the recording')
+    staged = [path for path, _ in staged]
+    for p in sorted(inputs.glob('lines/*/text.txt:*')):
+        page, lines_json = p.parent.name, (p.parent/'lines.json').read_bytes()
+        require([page + '/lines.json', sha(lines_json)] in index, page + '/lines.json is not in the recording')
+        hashes, excerpt = json.loads(lines_json), json.loads(p.read_bytes())
+        a, b = map(int, p.name.split(':')[1].split('-'))
+        require(1 <= a <= b <= len(hashes) and len(excerpt['lines']) == len(excerpt['salts']) == b - a + 1
+                and all(sha(bytes.fromhex(salt) + line.encode()) == hashes[a - 1 + i]
+                        for i, (line, salt) in enumerate(zip(excerpt['lines'], excerpt['salts']))),
+                f'staged line not in {page}/lines.json at {p.name}')
+        (files/page).mkdir(exist_ok=True)
+        (files/page/p.name).write_bytes('\n'.join(excerpt['lines']).encode())
+        staged.append(f'{page}/{p.name}')
+    if (inputs/'lines').exists():
+        shutil.rmtree(inputs/'lines')
+    require(staged, 'nothing staged')
+    return files, staged
 
 
 def report(request, outputs):

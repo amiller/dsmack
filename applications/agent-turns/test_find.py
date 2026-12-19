@@ -153,6 +153,31 @@ class FindTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not in the recording'):
             self.run_mode('ok')
 
+    def view_lines(self, staged_line):
+        """A view of src/a.py whole and line 2 of page 001, whose text is 'alice\\nbob\\ncarol'."""
+        self.view_inputs(['src'])
+        salts = [bytes([i])*16 for i in range(3)]
+        lines_json = json.dumps([find.sha(s + l) for s, l in zip(salts, [b'alice', b'bob', b'carol'])]).encode()
+        rows = json.loads((self.inputs/'index').read_bytes()) + [['001/lines.json', find.sha(lines_json)]]
+        (self.inputs/'index').write_bytes(find.canonical(rows))
+        (self.inputs/'lines'/'001').mkdir(parents=True)
+        (self.inputs/'lines'/'001'/'lines.json').write_bytes(lines_json)
+        (self.inputs/'lines'/'001'/'text.txt:2-2').write_bytes(find.canonical({'lines': [staged_line], 'salts': [salts[1].hex()]}))
+        self.spec |= {'recording': {'C': find.sha(find.canonical(rows)), 'record_attestation': '0'*64},
+                      'inputs_sha256': find.tree_digest(self.inputs)}
+
+    def test_view_sees_only_staged_lines(self):
+        self.view_lines('bob')
+        verdict = self.run_mode('ok')
+        self.assertEqual(verdict['staged'], ['src/a.py', '001/text.txt:2-2'])
+        self.assertEqual((self.inputs/'files'/'001'/'text.txt:2-2').read_text(), 'bob')
+        self.assertFalse((self.inputs/'lines').exists())
+
+    def test_view_line_absent_from_lines_json_refused(self):
+        self.view_lines('mallory')
+        with self.assertRaisesRegex(ValueError, 'staged line not in 001/lines.json'):
+            self.run_mode('ok')
+
     def test_substituted_model_refused(self):
         with self.assertRaisesRegex(ValueError, 'model mismatch'):
             self.run_mode('swap')

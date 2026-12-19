@@ -21,6 +21,7 @@ const editJson = (n, fn) => async (m) => m === n ? enc.encode(JSON.stringify(fn(
 // A second record card for the view to be paired with: another recording of the same fixture.
 const OTHER_RECORD = "record-fixture-2";
 const firstInput = dec.decode(await load("inputs.txt")).trim().split("\n")[0];
+const excerpt = dec.decode(await load("inputs.txt")).split("\n").find((p) => /text\.txt:\d+-\d+$/.test(p));
 const other = new URL(`../${dir.pathname.includes("bounty-payee") ? "browser-fixture" : "bounty-payee"}/compose-manifest.bin`, dir);
 const cases = {
   "card names another registry": [editJson("card.json", (c) => ({ ...c, chain: { ...c.chain, attest: "0x" + "11".repeat(20) } })), ["Trust roots"]],
@@ -36,6 +37,7 @@ const cases = {
     "view over a different recording (request names another C)": [editJson("request.json", (q) => ({ ...q, recording: { ...q.recording, C: "00".repeat(32) } })), ["Recording", "Report binding"]],
     "view naming another record attestation": [editJson("request.json", (q) => ({ ...q, recording: { ...q.recording, record_attestation: "00".repeat(32) } })), ["Recording", "Report binding"]],
     "view paired with another record card": [async (m) => m.startsWith("record/") ? new Uint8Array(await readFile(new URL(`../${OTHER_RECORD}/${m.slice(7)}`, dir))) : load(m), ["Recording"]],
+    ...excerpt ? { "edited staged line": [editJson(excerpt, (x) => ({ ...x, lines: [x.lines[0] + " ", ...x.lines.slice(1)] })), ["Recording"]] } : {},
     "record card's C edited": [async (m) => m === "record/verdict" ? enc.encode(JSON.stringify({ ...JSON.parse(dec.decode(await load(m))), recording: { C: "00".repeat(32) } })) : load(m), ["Recording"]],
   } : {},
   ...record ? {} : { "edited transcript rationale": [async (m) => {

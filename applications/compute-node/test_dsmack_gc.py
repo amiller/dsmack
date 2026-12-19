@@ -158,6 +158,21 @@ class GcTests(unittest.TestCase):
         self.assertTrue(partial.exists())
         self.assertFalse((run/'out/scratch.img').exists())
 
+    def test_strays_strip_stopped_adhoc_runs_and_spare_running_young_and_pool_runs(self):
+        """An ad-hoc launch outside a pool left ~9 GiB of disks behind; a running VM must keep its disks."""
+        root = self.home/'dl'
+        stopped, running, young = (self.run_dir(self.home/'projects', 'px4', r) for r in ('before', 'probe', 'fresh'))
+        (stopped/'inputs.img').write_bytes(b'credential')
+        pool_run = self.run_dir(root, 'pool-1', 'run-1')
+        for run in (stopped, running, pool_run):
+            for p in [run, *run.rglob('*')]:
+                os.utime(p, (1, 1))
+        with patch.object(dsmack_gc, 'processes', return_value='dsmack-runner hvf-v3 '+str(running/'out')):
+            dsmack_gc.strays(self.home, {root})
+        self.assertEqual(sorted(p.name for p in stopped.rglob('*') if p.is_file()), ['result.img', 'session.json'])
+        for run in (running, young, pool_run):
+            self.assertTrue((run/'out/scratch.img').exists() and (run/'workload.img').exists())
+
     def test_store_dedupes_identical_images_and_gc_drops_unreferenced_objects(self):
         big = os.urandom(1024) * (dsmack_gc.BIG // 1024)
         a = self.release('dsmack-a', 1, [('workload/workload.img', big), ('small.json', b'{}')])

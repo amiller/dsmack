@@ -24,6 +24,10 @@ const WORKLOADS = {
   // The record and view workloads with line ranges: the bridge seals lines.json and salts.json, find.py checks staged lines.
   "5fa402db049230e035871a5e1ae4d6c10fd5896778bfcbf211dc30bef195fb6f": { commit: "b583624b05a575f2d46396ad55e3730c10abdc53", line: 97, browser: true, sentence: true },
   ab8e877f0124ea1edb3048c358820fb39106b4c4eb6bfed6e0955b3c5efc3f4d: { commit: "b583624b05a575f2d46396ad55e3730c10abdc53", line: 81, browser: true, sentence: true, lines: true },
+  // A Codex question (request.agent.cli "codex"), whose sentinel keeps only each call's model fields in the dashcam chain.
+  "5ae51949a859eab18c26897544ce7b1ff181e88a9ff3b074d769f2a2ea12c524": { commit: "08df4454cc2a4d67924393e78f13acd7eb42abf8", line: 87, browser: true, sentence: true },
+  // An edit turn (edit_prompt() at line 113); this verifier does not read edit cards yet.
+  bad6379a1c9769bf23033d1db4bbbb02c8312f1a9b471e99789909578e7fb568: { commit: "ca9808207ef34ecbe04c16c6317982ad5a0ac9d0", line: 113, edit: true },
 };
 const AGENT_DOCKERFILE = blob("main", "applications/agent-turns/Dockerfile");
 const FIND_PY = "/opt/agent-turns/find.py", LAUNCH_DOMAIN = "dsmack.appattest.assertion/4";
@@ -113,6 +117,44 @@ async function treeDigest(files, extra = []) {
   return { digest: hex(await sha256(enc.encode(canonical(rows)))), rows };
 }
 
+// find.py codex_observe: a `codex exec --json` transcript completed once, its tool calls, reroute notices and last message.
+export function readCodexTranscript(raw) {
+  const events = dec.decode(raw).trim().split("\n").map((l) => JSON.parse(l)), types = events.map((e) => e.type);
+  const items = events.filter((e) => e.type === "item.completed").map((e) => e.item);
+  const calls = items.filter((i) => !["agent_message", "reasoning", "error"].includes(i.type)).map(({ id, type, status, ...rest }) => type === "command_execution"
+    ? { name: "shell", args: rest.command, input: rest, result: rest.aggregated_output ?? "" } : { name: type, args: JSON.stringify(rest), input: rest, result: "" });
+  return { events, calls, completed: types.filter((t) => t === "turn.completed").length === 1 && !types.includes("turn.failed"),
+    answer: items.filter((i) => i.type === "agent_message").at(-1)?.text,
+    reroutes: items.filter((i) => i.type === "error" && i.message.startsWith("model rerouted: ")).map((i) => i.message), limits: [] };
+}
+
+// dashcam.py verify and model_calls: the chain's lines hash one to the next up to the head, and each Responses call
+// the sentinel carried gives the model requested and the models the provider reported.
+export async function modelCalls(raw, head) {
+  let prev = "0".repeat(64);
+  const log = [];
+  for (const [seq, line] of dec.decode(raw).trim().split("\n").entries()) {
+    const e = JSON.parse(line);
+    must(e.seq === seq && e.prev === prev, `chain breaks at entry ${seq}`);
+    prev = hex(await sha256(enc.encode(line)));
+    log.push(e);
+  }
+  must(log.at(-1)?.kind === "close", "chain was not closed");
+  must(prev === head, "chain does not hash to the declared head");
+  const data = (e) => dec.decode(Uint8Array.from(atob(e.data), (c) => c.charCodeAt(0)));
+  const header = (h = {}) => Object.entries(h).find(([k]) => ["openai-model", "x-openai-model"].includes(k.toLowerCase()))?.[1] ?? null;
+  const requests = {}, calls = [];
+  for (const e of log.filter((e) => e.src === "sentinel" && (e.meta.path ?? "").endsWith("/responses"))) {
+    if (e.kind === "request") { (requests[e.meta.path] ??= []).push(JSON.parse(data(e)).model); continue; }
+    const events = data(e).split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)));
+    const terminal = events.filter((x) => ["response.completed", "response.incomplete", "response.failed"].includes(x.type));
+    calls.push({ requested_model: requests[e.meta.path].shift(), status: e.meta.status, openai_model: header(e.meta.headers),
+      event_openai_model: [...new Set(events.map((x) => header(x.response?.headers)).filter(Boolean))].sort(),
+      response_model: terminal.length ? terminal[0].response.model ?? null : null });
+  }
+  return calls;
+}
+
 function readTranscript(raw) {
   const events = dec.decode(raw).trim().split("\n").map((l) => JSON.parse(l));
   const init = events.filter((e) => e.type === "system" && e.subtype === "init");
@@ -165,13 +207,15 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
   must(card.card === "dsmack.agent-check/2", `card format ${card.card}; this verifier reads dsmack.agent-check/2 (card.json with evidence_block, no line)`);
   // A record turn has one run whose transcript is sealed in the recording; a view is a question about staged files of one.
   const record = "record" in request, view = "recording" in request, runs = record ? 0 : request.runs;
-  const findpy = WORKLOADS[card.pins.manifest];
+  const findpy = WORKLOADS[card.pins.manifest], codex = request.agent.cli === "codex";
   must(findpy, `this verifier has no find.py text for workload ${card.pins.manifest}`);
+  must(!findpy.edit, `workload ${card.pins.manifest} is an edit turn, which this verifier does not read`);
   const f = Object.fromEntries(await Promise.all(["request.json", "verdict", "attestation", "compose-manifest.bin", "launch-client-data.bin",
-    "launch-assertion.cbor", ...Array.from({ length: runs }, (_, i) => `run-${i + 1}-transcript`)].map(async (n) => [n, await load(n)])));
+    "launch-assertion.cbor", ...Array.from({ length: runs }, (_, i) => `run-${i + 1}-transcript`), ...codex ? ["dashcam-chain", "dashcam-head"] : []]
+    .map(async (n) => [n, await load(n)])));
   const manifest = JSON.parse(dec.decode(f["compose-manifest.bin"])), compose = JSON.parse(manifest.docker_compose_file);
   const a = await decodeAttestation(f.attestation);
-  const transcripts = Array.from({ length: runs }, (_, i) => readTranscript(f[`run-${i + 1}-transcript`]));
+  const transcripts = Array.from({ length: runs }, (_, i) => (codex ? readCodexTranscript : readTranscript)(f[`run-${i + 1}-transcript`]));
   const inputPaths = dec.decode(await load("inputs.txt")).trim().split("\n").filter(Boolean).map((p) => p.replace(/^inputs\//, ""));
   const inputFiles = await Promise.all(inputPaths.map(async (p) => [p, await load("inputs/" + p)]));
   const eb = card.evidence_block, chain = chainReader([...RPCS, ...rpcs]), E = eb.number;
@@ -279,8 +323,9 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
   });
 
   const model = request.agent.model;
-  ctx.runs = transcripts.map((t, i) => ({ n: i + 1, calls: t.calls, turns: t.result.num_turns, version: t.init[0]?.claude_code_version,
-    models: [...new Set(t.turns.map((e) => e.message.model))], thinking: t.thinking }));
+  ctx.runs = transcripts.map((t, i) => codex ? { n: i + 1, cli: "Codex", calls: t.calls, version: request.agent.cli_version, reroutes: t.reroutes, models: [], thinking: [] }
+    : { n: i + 1, cli: "Claude Code", calls: t.calls, turns: t.result.num_turns, version: t.init[0]?.claude_code_version,
+      models: [...new Set(t.turns.map((e) => e.message.model))], thinking: t.thinking });
   if (record) await step("Recording", "The record turn's verdict gives C (the recording's tree_digest), the sha256 of recording-enc and each snapshot's time and origin; find.py checked the run was the pinned model using only allowed tools, and sealed its transcript in the recording", async (v) => {
     const rec = verdict.recording;
     must(verdict.answer === null && /^[0-9a-f]{64}$/.test(rec.C) && /^[0-9a-f]{64}$/.test(rec.sha256), "verdict is not a record turn's");
@@ -291,6 +336,29 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
     v("recording-enc sha256", `${rec.sha256} (the ciphertext is not in the card)`);
     v("Snapshots", rec.snapshots.length ? rec.snapshots.map((x) => `${x.time} ${x.origin}`).join("; ") + " (guest clock)" : "none");
     v("Run", `${verdict.num_turns} turns, ${verdict.observed_models.join(", ")}; the transcript is in the recording`);
+  });
+  else if (codex) await step("Runs", "Each transcript is a completed `codex exec --json` run whose last message, read as that find.py reads it, is the verdict's run answer; the dashcam chain hashes to its head, and every model call in it asked for the pinned model and was served it, unless the request counts reroutes; the verdict follows the aggregation rule", async (v) => {
+    must(verdict.run_answers.length === request.runs, `verdict has ${verdict.run_answers.length} run answers, request asks for ${request.runs}`);
+    transcripts.forEach((t, i) => {
+      const r = ctx.runs[i];
+      must(t.completed, `run ${i + 1}: the Codex turn did not complete`);
+      must(t.answer !== undefined, `run ${i + 1}: Codex gave no answer`);
+      Object.assign(r, admitVerdict(t.answer, findpy, request.answers, inputFiles, view && verdict.staged));
+      must(r.answer === verdict.run_answers[i], `run ${i + 1} answered ${r.answer}, verdict says ${verdict.run_answers[i]}`);
+      v(`Run ${i + 1}`, `${r.answer}, ${t.calls.length} tool calls` + t.reroutes.map((x) => `; ${x}`).join(""));
+    });
+    const calls = await modelCalls(f["dashcam-chain"], dec.decode(f["dashcam-head"]).trim()), served = (c) => [c.openai_model, ...c.event_openai_model].filter(Boolean);
+    must(calls.length, "no model call went through the sentinel");
+    calls.forEach((c, i) => v(`Call ${i + 1}`, `requested ${c.requested_model}; served response.model ${c.response_model ?? "none"}, openai-model ${served(c).join(", ") || "none"}; HTTP ${c.status}`));
+    must(calls.every((c) => c.requested_model === model), "Codex requested a model other than the pin");
+    const mismatches = calls.filter((c) => c.response_model !== model || served(c).some((m) => m !== model)).length;
+    const reroutes = transcripts.reduce((n, t) => n + t.reroutes.length, 0);
+    v("Served other than requested", `${mismatches} of ${calls.length} calls; ${reroutes} reroute notices in the transcripts` + (request.agent.count_reroutes ? "; the request counts them" : ""));
+    must(request.agent.count_reroutes || !(reroutes || mismatches), "served model differs from the requested model");
+    must(verdict.reroutes === reroutes && verdict.mismatches === mismatches, `verdict counts ${verdict.reroutes} reroutes and ${verdict.mismatches} mismatches`);
+    must(eq(verdict.observed_models, [...new Set(calls.map((c) => c.response_model).filter(Boolean))].sort()), "verdict's observed models are not the served models");
+    must(verdict.aggregate === request.aggregate && verdict.answer === aggregate(verdict.run_answers, request.aggregate), `verdict ${verdict.answer} does not follow "${request.aggregate}" over ${verdict.run_answers.join(", ")}`);
+    v("Verdict", `${verdict.answer} (${request.aggregate} over ${verdict.run_answers.join(", ")})`);
   });
   else await step("Runs", "Each transcript is a successful Claude Code run of the pinned model and version whose every tool call the request allows; its final answer, read as that find.py reads it, is the verdict's run answer; the verdict follows the aggregation rule", async (v) => {
     must(verdict.run_answers.length === request.runs, `verdict has ${verdict.run_answers.length} run answers, request asks for ${request.runs}`);
@@ -310,10 +378,10 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
     v("Verdict", `${verdict.answer} (${request.aggregate} over ${verdict.run_answers.join(", ")})`);
   });
 
-  await step("Report binding", "The attestation's report_data is find.py report(): sha256 of the request, the transcripts and the verdict", async (v) => {
+  await step("Report binding", "The attestation's report_data is find.py report(): sha256 of the request, the transcripts, the verdict and a Codex turn's dashcam head", async (v) => {
     const body = canonical({ schema: "dsmack-agent-turn-report/1", request: hex(await sha256(f["request.json"])), patch: null,
       transcripts: await Promise.all(transcripts.map((_, i) => sha256(f[`run-${i + 1}-transcript`]).then(hex))),
-      verdict: hex(await sha256(f.verdict)), dashcam: null, state_out: null });
+      verdict: hex(await sha256(f.verdict)), dashcam: codex ? dec.decode(f["dashcam-head"]).trim() : null, state_out: null });
     const report = await sha256(enc.encode(body));
     v("Report body", body);
     v("sha256", hex(report));
@@ -405,6 +473,10 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
 
 function claim({ request: q, verdict: d, inputs }) {
   const g = q.agent;
+  if (g.cli === "codex") return `${g.model} in Codex ${g.cli_version} (sandbox ${g.sandbox}; at most ${g.wall_seconds} s per run) ` +
+    `was given the prompt below in a directory holding the ${inputs.length} input files listed below, ${q.runs} times. The allowed answers were ${q.answers.map((x) => `"${x}"`).join(", ")}. ` +
+    `The runs answered ${d.run_answers.map((x) => `"${x}"`).join(", ")}; under the "${q.aggregate}" rule the verdict is "${d.answer}". ` +
+    `The provider served another model than ${g.model} on ${d.mismatches} calls, and Codex reported ${d.reroutes} reroutes${g.count_reroutes ? "; the request counts these rather than failing on them" : ""}.`;
   if ("record" in q) return `${g.model} in Claude Code ${g.cli_version} (tools ${g.tools.join(", ")}; at most ${g.max_turns} turns and ${g.wall_seconds} s) ` +
     `was given the brief below with a browser holding a tab that the Mac gave the browser service alone as a private input (not in the card), once. ` +
     `It snapped ${d.recording.snapshots.length} pages; the browser service sealed them with the transcript into recording ${d.recording.C}, encrypted to ${q.record.recipient}.`;
@@ -433,8 +505,9 @@ function trusted({ card, request, compose, prompt, block, rpcs }, ctx) {
     { text: `The base image ${card.pins.os_image}. base-vm/browser-sandbox-v1/image.sha256 recorded it at commit ad7c7c9, where the image-repro workflow derived it from source (run 41814071412); main records a later image now.`, href: `${REPO}/actions/runs/41814071412` },
     { text: `The guest's container images: ${images.map(imageRef).join("; ")}. The agent image is built FROM parent sha256:dedc0825… (Claude Code 2.1.187, /usr/local/bin/claude sha256 b49be8a5…), whose own build is not public; its layers and history are in the pulled image, and agent-turns has pinned it since commit 3760c56. The find.py in each published agent image is byte-identical to the one at the commit that pinned its workload (docs/agent-image-provenance.md). The prompt suffix shown is find.py's text at ${prompt.commit.slice(0, 7)}, the commit that pinned this workload.`, href: AGENT_DOCKERFILE },
     ...("record" in request ? [{ text: "The browser service's bridge (bridge.py in the browser image the manifest names). It writes each snapshot, computes C and encrypts the recording to the request's recipient; find.py takes C and the snapshot list from it." }] : []),
-    { text: "Anthropic's API for the model name. The model in the transcripts is what the API reported to Claude Code through the sentinel service; Anthropic signs nothing here." },
-    { text: "The operator's private-input disk. It carries the request, the inputs (env TURN and TREE_0..7) and the Claude credential" + (compose.services.browser?.volumes?.includes("/run/dsmack:/run/dsmack:rw") ? ", and for the browser service alone the tab (TAB_0..7) and the WireGuard profile (WG_PROFILE)" : "") + ", and is not measured. Only find.py's in-guest check that the inputs hash to request.inputs_sha256 binds them to the attestation." },
+    request.agent.cli === "codex" ? { text: "OpenAI's chatgpt.com Responses API for the served model. Each call's requested model, response.model and openai-model headers in the dashcam chain are what chatgpt.com sent the sentinel service; OpenAI signs nothing here." }
+      : { text: "Anthropic's API for the model name. The model in the transcripts is what the API reported to Claude Code through the sentinel service; Anthropic signs nothing here." },
+    { text: "The operator's private-input disk. It carries the request, the inputs (env TURN and TREE_0..7) and the " + (request.agent.cli === "codex" ? "Codex ChatGPT login" : "Claude credential") + (compose.services.browser?.volumes?.includes("/run/dsmack:/run/dsmack:rw") ? ", and for the browser service alone the tab (TAB_0..7) and the WireGuard profile (WG_PROFILE)" : "") + ", and is not measured. Only find.py's in-guest check that the inputs hash to request.inputs_sha256 binds them to the attestation." },
   ];
 }
 
@@ -447,6 +520,7 @@ function unchecked({ card, request, verdict, runs, inputs }, ctx) {
       { text: "The snapshot times. They are the guest's clock, which the Mac sets; only \"after block " + request.bound_block?.number + "\" is attested." },
     ] : [
       { text: `Whether the answer "${verdict.answer}" is right. The card shows what the agent concluded, not that it is true.` },
+      request.agent.cli === "codex" ? { text: `What the agent saw beyond its transcripts. Across the runs it ran ${[...new Set(runs.flatMap((r) => r.calls.map((c) => `${c.name} ${c.args}`)))].join("; ") || "no commands"}. Whatever the answer depends on outside that, the agent assumed.` } :
       { text: `What the agent saw beyond its transcripts. Across the runs it opened ${reads.length ? reads.join(", ") : "no files"}${"tab" in request ? "" : ` (${reads.length} of ${"recording" in request ? verdict.staged.length + " staged" : inputs.length} inputs)`} and ran ${other.join("; ") || "nothing else"}. Whatever the answer depends on outside that, the agent assumed.` },
     ]),
     ...("recording" in request ? [{ text: "Which files of the recording were left out of the view. The holder of the recording key chose what to stage; the verdict names the staged files, and the unstaged ones are known only by C." }] : []),
@@ -471,7 +545,8 @@ export function text(r) {
   out.push("", "Inputs:", ...r.inputs.map((x) => `    ${x.sha256 ?? "?"}  ${x.path}${x.href ? `  <${x.href}>` : ""}`));
   out.push("", "Runs:");
   for (const run of r.runs) {
-    out.push(`    Run ${run.n}: ${run.models.join(", ")}, Claude Code ${run.version}, ${run.turns} turns, ${run.thinking.length} thinking blocks (${run.thinking.every((t) => !t.thinking) ? "empty in the transcript" : "with text"})`);
+    out.push(run.cli === "Codex" ? `    Run ${run.n}: Codex ${run.version}, ${run.calls.length} tool calls${run.reroutes.map((x) => "; " + x).join("")}`
+      : `    Run ${run.n}: ${run.models.join(", ")}, Claude Code ${run.version}, ${run.turns} turns, ${run.thinking.length} thinking blocks (${run.thinking.every((t) => !t.thinking) ? "empty in the transcript" : "with text"})`);
     for (const c of run.calls) out.push(`        ${c.name} ${c.args}`, `            -> ${preview(c.result)}`);
     if (run.answer !== undefined) out.push(`        answer: ${run.answer}`, `        rationale: ${run.rationale}`);
   }

@@ -380,12 +380,13 @@ def main(argv=None):
     p.add_argument("--provider-route", default=None,
                    help="measured upstream origin, e.g. https://api.anthropic.com; omit for the files-only profile")
     p.add_argument("--ca-bundle", required=True, help="CA bundle for provider TLS verification (ALWAYS verified)")
-    p.add_argument("--auth-mode", choices=("api-key", "claude-subscription"), default="api-key",
+    p.add_argument("--auth-mode", choices=("api-key", "claude-subscription", "chatgpt-subscription"), default="api-key",
                    help="credential class (claude-subscription/1 is a PROPOSED delta pending "
                         "independent review): api-key injects x-api-key upstream (frozen "
                         "claude-api-key/1 behavior, unchanged); claude-subscription injects "
                         "Authorization: Bearer + merges the oauth beta header, with documented-"
-                        "protocol refresh (sentinel_oauth)")
+                        "protocol refresh (sentinel_oauth); chatgpt-subscription carries Codex's "
+                        "ChatGPT-login calls under /backend-api/codex/ (sentinel_chatgpt)")
     p.add_argument("--credential-fd", type=int, default=None)
     p.add_argument("--credential-file", default=None)
     p.add_argument("--allow-group-readable-credential-file", action="store_true",
@@ -445,7 +446,10 @@ def main(argv=None):
         caps = {k: int(v) for k, v in json.load(open(args.broker_file_caps)).items()}
 
     try:
-        if args.auth_mode == "claude-subscription":
+        if args.auth_mode == "chatgpt-subscription":
+            from .sentinel_chatgpt import ChatgptSentinel
+            sentinel = ChatgptSentinel(args.run_id, args.token, args.provider_route, args.ca_bundle, _load_credential(args))
+        elif args.auth_mode == "claude-subscription":
             # PROPOSED DELTA (claude-subscription/1): the credential source is
             # the caller-staged claudeAiOauth document (same fd/0600-file
             # channels); strict validation + memory-only holder + Bearer-mode

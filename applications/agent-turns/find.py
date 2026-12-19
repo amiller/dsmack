@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a stateless agent turn: a pinned Claude Code agent answers a question about read-only inputs,
+"""Run a stateless agent turn: a pinned Claude Code or Codex agent answers a question about read-only inputs,
 or, when the request has no answers, edits a copy of them and returns the diff as `patch`.
 
 The request is a dsmack-agent-turn/1 with no state (README.md). The claim is "this pinned agent, on
@@ -22,6 +22,11 @@ import tarfile
 import tempfile
 import time
 from urllib.parse import urlsplit
+import urllib.request
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent/'dashcam'))
+import dashcam  # noqa: E402
 
 MAX_STDOUT = 8*1024*1024
 MAX_STDERR = 65536
@@ -30,6 +35,7 @@ EDIT_TOOLS = READ_ONLY_TOOLS | {'Edit', 'Write'}
 # A browser turn (a request with `tab`) may also run tt.py, installed as /usr/local/bin/tt, and nothing else in Bash.
 BROWSER_TOOL = 'Bash(tt:*)'
 DSTACK_SOCK = '/var/run/dstack.sock'
+CODEX_KEY_ENV = 'DSMACK_SENTINEL_KEY'
 
 
 def require(ok, reason):
@@ -168,7 +174,75 @@ def observe(transcript, agent):
     require(result.get('type') == 'result' and result.get('subtype') == 'success'
             and result.get('is_error') is False, 'CLI result not success')
     require(init == [agent['model']] and models == {agent['model']}, 'requested/observed model mismatch')
-    return result['result'], sorted(models), result['num_turns']
+    return result['result'], sorted(models), result['num_turns'], {}
+
+
+def codex_command(cli, agent, text, endpoint):
+    config = {'model_provider': 'sentinel', 'model_providers.sentinel.name': 'dsmack sentinel',
+              'model_providers.sentinel.base_url': endpoint + '/backend-api/codex',
+              'model_providers.sentinel.wire_api': 'responses', 'model_providers.sentinel.env_key': CODEX_KEY_ENV,
+              'model_providers.sentinel.supports_websockets': False, 'model_providers.sentinel.request_max_retries': 0,
+              'model_providers.sentinel.stream_max_retries': 0, 'approval_policy': 'never', **agent['settings']}
+    # codex-cli 0.177.4 exec ignores `-a never` and asks for approvals unless approval_policy is set.
+    return [str(cli), 'exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check',
+            '--sandbox', agent['sandbox'], '-m', agent['model'],
+            *[a for k, v in config.items() for a in ('-c', f'{k}={json.dumps(v)}')], text]
+
+
+def fetch_dashcam(endpoint):
+    """The sentinel's dashcam chain so far, {chain: chain.jsonl text, head: head state}; it lives only in the sentinel."""
+    with urllib.request.urlopen(endpoint + '/dashcam', timeout=60) as reply:
+        return json.load(reply)
+
+
+def model_calls(endpoint):
+    return list(dashcam.model_calls([json.loads(line) for line in fetch_dashcam(endpoint)['chain'].splitlines()]))
+
+
+def codex_observe(transcript, agent, calls):
+    """The final answer from `codex exec --json`, and each model call the sentinel recorded during the run.
+
+    A call matches when the provider reported only the pinned model; a missing response.model is a mismatch.
+    Reroutes and mismatches fail the run unless the request sets count_reroutes, which counts them instead."""
+    events = [json.loads(line) for line in transcript.splitlines()]
+    types = [e['type'] for e in events]
+    require(types.count('turn.completed') == 1 and 'turn.failed' not in types, 'Codex turn did not complete')
+    items = [e['item'] for e in events if e['type'] == 'item.completed']
+    messages = [i['text'] for i in items if i['type'] == 'agent_message']
+    reroutes = [i['message'] for i in items if i['type'] == 'error' and i['message'].startswith('model rerouted: ')]
+    require(messages, 'Codex gave no answer')
+    require(calls, 'no model call went through the sentinel')
+    require(all(c['requested_model'] == agent['model'] for c in calls), 'Codex requested a model other than the pin')
+    mismatches = [c for c in calls if c['response_model'] != agent['model']
+                  or {c['openai_model'], *c['event_openai_model']} - {None, agent['model']}]
+    require(agent.get('count_reroutes') or not (reroutes or mismatches), 'served model differs from the requested model')
+    served = sorted({c['response_model'] for c in calls} - {None})
+    return messages[-1], served, len(calls), {'model_calls': calls, 'reroutes': reroutes, 'mismatches': len(mismatches)}
+
+
+def codex_run(cli, agent, text, cwd, run, endpoint, check_version):
+    with tempfile.TemporaryDirectory() as home:
+        env = {'HOME': home, 'CODEX_HOME': home, 'TMPDIR': home, 'PATH': '/usr/local/bin:/usr/bin:/bin',
+               'LANG': 'C.UTF-8', CODEX_KEY_ENV: 'sentinel'}
+        if check_version:
+            version = subprocess.run([str(cli), '--version'], env=env, capture_output=True, check=True)
+            require(agent['cli_version'] in version.stdout.decode().split(), 'CLI version')
+        before = len(model_calls(endpoint))
+        stdout, stderr, code, failure = bounded_process(codex_command(cli, agent, text, endpoint), cwd, env, agent['wall_seconds'])
+    Path(f'{run}-transcript').write_bytes(stdout)
+    Path(f'{run}-stderr').write_bytes(stderr)
+    require(not failure and code == 0, f'{run.name}: CLI {failure or "exit " + str(code)}')
+    return codex_observe(stdout, agent, model_calls(endpoint)[before:])
+
+
+def close_dashcam(recording, output):
+    """Close a copy of the sentinel's chain as the dashcam-chain and dashcam-head artifacts."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp)/'chain.jsonl').write_text(recording['chain'])
+        (Path(tmp)/'head').write_text(recording['head'])
+        head = dashcam.Chain(tmp).append('dashcam', 'close')
+        shutil.copy(Path(tmp)/'chain.jsonl', output/'dashcam-chain')
+    (output/'dashcam-head').write_text(head + '\n')
 
 
 def admit_verdict(text, answers, inputs):
@@ -195,6 +269,8 @@ def aggregate(answers, rule):
 
 
 def agent_run(cli, agent, text, cwd, run, endpoint, check_version):
+    if agent.get('cli') == 'codex':
+        return codex_run(cli, agent, text, cwd, run, endpoint, check_version)
     with tempfile.TemporaryDirectory() as home:
         # The guest's root is read-only, so the CLI's temporary files go in the per-run home.
         env = {'HOME': home, 'CLAUDE_CONFIG_DIR': home, 'TMPDIR': home, 'PATH': '/usr/local/bin:/usr/bin:/bin',
@@ -206,7 +282,7 @@ def agent_run(cli, agent, text, cwd, run, endpoint, check_version):
             env['HTTPS_PROXY'] = os.environ['HTTPS_PROXY']
         if check_version:
             version = subprocess.run([str(cli), '--version'], env=env, capture_output=True, check=True)
-            require(version.stdout.split()[0].decode() == agent['cli_version'], 'CLI version')
+            require(agent['cli_version'] in version.stdout.decode().split(), 'CLI version')
         stdout, stderr, code, failure = bounded_process(cli_command(cli, agent, text), cwd, env, agent['wall_seconds'])
     Path(f'{run}-transcript').write_bytes(stdout)
     require(not failure and code == 0, f'{run.name}: CLI {failure or "exit " + str(code)}')
@@ -223,11 +299,11 @@ def edit(spec, inputs, output, cli, endpoint):
         git('init', '-q')
         git('add', '-A', '-f')
         git('commit', '-q', '--allow-empty', '-m', 'inputs')
-        summary, models, turns = agent_run(cli, spec['agent'], edit_prompt(spec), work, output/'run-1', endpoint, True)
+        summary, models, turns, extra = agent_run(cli, spec['agent'], edit_prompt(spec), work, output/'run-1', endpoint, True)
         git('add', '-A')
         (output/'patch').write_bytes(git('diff', '--cached', '--binary'))
     # The manifest declares `verdict`, and a declared artifact that is missing fails the run.
-    verdict = {'answer': None, 'summary': summary[:1000], 'num_turns': turns, 'observed_models': models}
+    verdict = {'answer': None, 'summary': summary[:1000], 'num_turns': turns, 'observed_models': models} | extra
     (output/'verdict').write_bytes(canonical(verdict))
     return verdict
 
@@ -236,10 +312,19 @@ def run(spec, inputs, output, cli):
     agent = spec['agent']
     require(spec['schema'] == 'dsmack-agent-turn/1' and spec['state_in'] is None, 'stateless turn request')
     asking = 'answers' in spec
+    codex = agent.get('cli') == 'codex'
     browsing = 'tab' in spec
-    require(set(agent['tools']) <= (READ_ONLY_TOOLS | {BROWSER_TOOL} if browsing else READ_ONLY_TOOLS if asking else EDIT_TOOLS),
+    require(codex or set(agent['tools']) <= (READ_ONLY_TOOLS | {BROWSER_TOOL} if browsing else READ_ONLY_TOOLS if asking else EDIT_TOOLS),
             'tool outside the turn type')
     require(asking != ('record' in spec) if browsing else 'record' not in spec, 'a browser turn asks a question or records')
+    verdict = turn_runs(spec, inputs, output, cli, asking, browsing)
+    if codex:
+        close_dashcam(fetch_dashcam(os.environ['SENTINEL_ENDPOINT']), output)
+    return verdict
+
+
+def turn_runs(spec, inputs, output, cli, asking, browsing):
+    agent = spec['agent']
     require(file_sha(cli) == agent['cli_sha256'], 'CLI binary digest')
     require(tree_digest(inputs) == spec['inputs_sha256'], 'inputs digest')
     output.mkdir(parents=True, exist_ok=True)
@@ -252,19 +337,23 @@ def run(spec, inputs, output, cli):
     if 'recording' in spec:
         inputs, staged = view_inputs(inputs, spec['recording']['C'])
     text, verdicts, observed = prompt(spec), [], set()
-    # The agent of a browser turn sees the tab only through the browser, so it starts in an empty directory.
-    cwd = Path(tempfile.mkdtemp()) if browsing else inputs
     for index in range(spec['runs']):
         if browsing:
             teleport()
-        result, models, turns = agent_run(cli, agent, text, cwd, output/f'run-{index+1}', endpoint, index == 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            # The agent of a browser turn sees the tab only through the browser, so it starts in an empty directory;
+            # otherwise in a copy, so an agent with a shell cannot change the files its citations are checked against.
+            cwd = Path(tmp) if browsing else shutil.copytree(inputs, Path(tmp)/'inputs')
+            result, models, turns, extra = agent_run(cli, agent, text, cwd, output/f'run-{index+1}', endpoint, index == 0)
         observed.update(models)
-        verdict = admit_verdict(result, spec['answers'], inputs) | {'num_turns': turns, 'observed_models': models}
+        verdict = admit_verdict(result, spec['answers'], inputs) | {'num_turns': turns, 'observed_models': models} | extra
         (output/f'run-{index+1}-verdict').write_bytes(canonical(verdict))
         verdicts.append(verdict)
     verdict = {'answer': aggregate([v['answer'] for v in verdicts], spec['aggregate']),
                'aggregate': spec['aggregate'], 'run_answers': [v['answer'] for v in verdicts],
                'observed_models': sorted(observed)} | ({'staged': staged} if staged else {})
+    if agent.get('cli') == 'codex':
+        verdict |= {'reroutes': sum(len(v['reroutes']) for v in verdicts), 'mismatches': sum(v['mismatches'] for v in verdicts)}
     (output/'verdict').write_bytes(canonical(verdict))
     return verdict
 
@@ -276,7 +365,7 @@ def record(spec, output, cli, endpoint):
     import tt
     teleport()
     work = Path(tempfile.mkdtemp())
-    _, models, turns = agent_run(cli, spec['agent'], record_prompt(spec), work, work/'run-1', endpoint, True)
+    _, models, turns, _ = agent_run(cli, spec['agent'], record_prompt(spec), work, work/'run-1', endpoint, True)
     sealed = tt.post('/seal', {'recipient': spec['record']['recipient'],
                                'transcript': base64.b64encode((work/'run-1-transcript').read_bytes()).decode()})
     enc = base64.b64decode(sealed['enc'])

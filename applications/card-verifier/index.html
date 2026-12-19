@@ -69,7 +69,7 @@ for (const l of r.layers) {
 for (const x of r.inputs) { const tr = el("tr"), td = el("td"); td.append(link(x.path, x.href ?? new URL(x.bundled, base).href)); tr.append(el("td", x.sha256 ?? "", { className: "mute" }), td); $("inputs").append(tr); }
 for (const run of r.runs) {
   const d = el("details", "", { open: true });
-  d.append(el("summary", `Run ${run.n}: answered "${run.answer}", ${run.models.join(", ")}, Claude Code ${run.version}, ${run.turns} turns, ${run.thinking.length} thinking blocks (${run.thinking.every((t) => !t.thinking) ? "empty in the transcript" : "with text"})`));
+  d.append(el("summary", `Run ${run.n}: answered "${run.answer}", ` + (run.cli === "Codex" ? `Codex ${run.version}, ${run.calls.length} tool calls` : `${run.models.join(", ")}, Claude Code ${run.version}, ${run.turns} turns, ${run.thinking.length} thinking blocks (${run.thinking.every((t) => !t.thinking) ? "empty in the transcript" : "with text"})`)));
   const ol = el("ol");
   for (const c of run.calls) { const li = el("li"); li.append(el("code", `${c.name} ${c.args}`), el("div", preview(c.result), { className: "mute" })); ol.append(li); }
   d.append(ol, el("p", "Rationale: " + (run.rationale ?? "")), el("p", "Citations: " + (run.citations ?? []).map((c) => `${c.path}:${c.line}`).join(", "), { className: "mute" }));

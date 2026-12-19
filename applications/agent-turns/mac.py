@@ -3,9 +3,9 @@
 it with the turn's compose manifest into the measured workload disk the Mac boots for every turn.
 
 The manifest has two services on one image. `agent` runs find.py with no network beyond the guest's service bridge;
-`sentinel` (sentinel_env.py) holds the Claude credential and alone reaches api.anthropic.com. Per-turn values (the
-request, the snapshot, the credential and a fresh sentinel token) travel on the private input disk the Mac writes, so
-nothing per turn is built or admitted here.
+`sentinel` (sentinel_env.py) holds the credential and alone reaches the provider: api.anthropic.com for a Claude Code
+agent, chatgpt.com for a Codex agent. Per-turn values (the request, the snapshot, the credential and a fresh sentinel
+token) travel on the private input disk the Mac writes, so nothing per turn is built or admitted here.
 """
 import argparse
 import hashlib
@@ -19,11 +19,9 @@ import tarfile
 
 TURNS = Path(__file__).resolve().parent
 ROOT = TURNS.parents[1]
-SELECTOR = 'agent-turns-edit-v1'
 REPO = 'agent-turns'
-ARTIFACTS = ['patch', 'run-1-transcript', 'verdict', 'attestation']
-# A question turn's runs each bound themselves by the request's wall_seconds; its manifest timeout only catches a hung guest.
-QUESTION_TIMEOUT_S = 7200
+# Every workload's guest limit only catches a hung guest: each run bounds itself by the request's wall_seconds.
+TIMEOUT_S = 7200
 # The request and the gzipped snapshot travel as env values: file slots crash the 8783a3be runner (KeyError 'slot'
 # in lifecycle.parser_validate). Linux caps one env string at 128 KiB, so the snapshot is split over TREE_0..TREE_7;
 # the guest caps all env values at 1 MiB in total.
@@ -42,10 +40,21 @@ RUNNER = {'compose_tool': {'name': 'docker-compose', 'version': '2.26.1-4'}, 'co
           'runtime_closure': {'components': [{'name': 'runc', 'path': '/usr/bin/runc', 'registration_args': [],
                                               'sha256': '6a8bd8a019e7b10a8d30a9fa85656f795d5957ab7269e5579f438a065b753332'}]},
           'runtime_name': 'runc', 'runtime_version': '1.1.15+ds1'}
-# api.anthropic.com (Anthropic's published 160.79.104.0/23) and gvproxy's resolver.
-SENTINEL_EGRESS = [{'destination': '160.79.104.0/23', 'protocol': 'tcp', 'port': 443},
-                   {'destination': '192.168.127.1/32', 'protocol': 'udp', 'port': 53},
-                   {'destination': '192.168.127.1/32', 'protocol': 'tcp', 'port': 53}]
+# gvproxy's resolver.
+RESOLVER = [{'destination': '192.168.127.1/32', 'protocol': 'udp', 'port': 53},
+            {'destination': '192.168.127.1/32', 'protocol': 'tcp', 'port': 53}]
+CODEX_RUNS = 3
+# claude: an edit turn, or a question (--question-runs), reaching api.anthropic.com (Anthropic's published
+# 160.79.104.0/23). codex: a question turn of CODEX_RUNS runs, whose sentinel records the dashcam chain. chatgpt.com
+# and auth.openai.com resolve into Cloudflare's published 104.16.0.0/13 and 172.64.0.0/13 (cloudflare.com/ips-v4).
+AGENTS = {
+    'claude': {'selector': 'agent-turns-edit-v1', 'args': [], 'sentinel_args': [],
+               'egress': [{'destination': '160.79.104.0/23', 'protocol': 'tcp', 'port': 443}], 'output_max_bytes': 16 << 20},
+    'codex': {'selector': 'agent-turns-codex-v1', 'args': ['--cli', '/usr/local/bin/codex'], 'sentinel_args': ['codex'],
+              'artifacts': ['verdict', 'attestation', 'dashcam-head', 'dashcam-chain',
+                            *[f'run-{n}-{k}' for n in range(1, CODEX_RUNS + 1) for k in ('transcript', 'verdict', 'stderr')]],
+              'egress': [{'destination': c, 'protocol': 'tcp', 'port': 443} for c in ('104.16.0.0/13', '172.64.0.0/13')],
+              'output_max_bytes': 64 << 20}}
 
 
 def canonical(value):
@@ -91,17 +100,18 @@ def base_vm(base):
                 rootfs_sha256=file_sha(base/'rootfs.squashfs.verity'), verity_root_hash=root)
 
 
-def manifest(digest, base, artifacts=ARTIFACTS, timeout_s=550, browser=None, wg_endpoint=None):
+def manifest(digest, base, agent, artifacts, browser=None, wg_endpoint=None):
     image = f'127.0.0.1:5005/{REPO}@{digest}'
     python = ['/usr/bin/python3.11', '-B']
+    kind = AGENTS[agent]
     services = {
         'agent': {'image': image, 'read_only': True, 'entrypoint': python + ['/opt/agent-turns/find.py'],
                   'command': ['--spec', '/workspace/state/turn', '--inputs', '/workspace/state/tree.tar',
-                              '--output', '/workspace/artifacts', '--attest', '--from-env'],
+                              '--output', '/workspace/artifacts', '--attest', '--from-env', *kind['args']],
                   'environment': {'TMPDIR': '/workspace/state'},
                   'volumes': ['state:/workspace/state:rw', 'artifacts:/workspace/artifacts:rw', '/var/run/dstack.sock:/var/run/dstack.sock:ro']},
-        'sentinel': {'image': image, 'read_only': True, 'entrypoint': python + ['/opt/agent-turns/sentinel_env.py']}}
-    envs, required, egress = ENVS, REQUIRED, {'sentinel': SENTINEL_EGRESS}
+        'sentinel': {'image': image, 'read_only': True, 'entrypoint': python + ['/opt/agent-turns/sentinel_env.py', *kind['sentinel_args']]}}
+    envs, required, egress = ENVS, REQUIRED, {'sentinel': kind['egress'] + RESOLVER}
     if browser:
         # The tab-teleport guest image (built with PRIVATE=/run/dsmack) with no host link: the agent reaches its bridge on
         # browser:7900. Its profile and the tab live in /run/dsmack, which no other service mounts, and it reaches the web
@@ -115,7 +125,7 @@ def manifest(digest, base, artifacts=ARTIFACTS, timeout_s=550, browser=None, wg_
         envs, required = ENVS | BROWSER_ENVS, REQUIRED + ['WG_PROFILE', 'TAB_0']
         egress['browser'] = [{'destination': f'{host}/32', 'protocol': 'udp', 'port': int(port)}]
     return canonical({
-        'manifest_version': 4, 'name': SELECTOR, 'runner': RUNNER, 'base_vm': base_vm(base),
+        'manifest_version': 4, 'name': kind['selector'], 'runner': RUNNER, 'base_vm': base_vm(base),
         'harness': {'name': 'python-application', 'path': '/usr/bin/python3.11', 'sha256': PYTHON, 'version': 'agent-turns-2',
                     **({'auxiliary_services': ['browser']} if browser else {})},
         'image_platform': {'architecture': 'arm64', 'os': 'linux'},
@@ -126,7 +136,8 @@ def manifest(digest, base, artifacts=ARTIFACTS, timeout_s=550, browser=None, wg_
         'runtime_inputs': {'env': {'mode': 'inject'}, 'stdin': {'max_bytes': 0, 'mode': 'none'},
                            'user_config': {'max_bytes': 0, 'mode': 'none'}},
         'network': {'mode': 'nat', 'listen_ports': [], 'egress': [], 'service_egress': egress},
-        'limits': {'output_max_bytes': 16 << 20, 'timeout_s': timeout_s, 'workspace_max_bytes': 1 << 30 if browser else 256 << 20},
+        'limits': {'output_max_bytes': kind['output_max_bytes'], 'timeout_s': TIMEOUT_S,
+                   'workspace_max_bytes': 1 << 30 if browser else 256 << 20},
         'outputs': {'completion_service': 'agent', 'capture': ['stdout', 'stderr'],
                     'artifacts': [{'name': n, 'path': '/workspace/artifacts/' + n} for n in artifacts]}})
 
@@ -150,21 +161,24 @@ def workload(args):
     if args.browser:
         image = args.out/'image'
         browser = merge(args.image, args.browser, image)
-    if args.record:
-        raw = manifest(digest, args.base, ['recording-enc', 'verdict', 'attestation'], QUESTION_TIMEOUT_S, browser, args.wg_endpoint)
+    if args.agent == 'codex':
+        artifacts = AGENTS['codex']['artifacts']
+    elif args.record:
+        artifacts = ['recording-enc', 'verdict', 'attestation']
     elif args.question_runs:
-        runs = [f'run-{i}-transcript' for i in range(1, args.question_runs + 1)]
-        raw = manifest(digest, args.base, runs + ['verdict', 'attestation'], QUESTION_TIMEOUT_S, browser, args.wg_endpoint)
+        artifacts = [f'run-{i}-transcript' for i in range(1, args.question_runs + 1)] + ['verdict', 'attestation']
     else:
-        raw = manifest(digest, args.base)
+        artifacts = ['patch', 'run-1-transcript', 'verdict', 'attestation']
+    raw = manifest(digest, args.base, args.agent, artifacts, browser, args.wg_endpoint)
     (args.out/'compose-manifest.json').write_bytes(raw)
     sys.path.insert(0, str(ROOT/'dstack-compat'))
     import canary_workload
-    canary_workload.pack(ROOT, args.base, image, args.out/'disk', SELECTOR, raw)
+    canary_workload.pack(ROOT, args.base, image, args.out/'disk', AGENTS[args.agent]['selector'], raw)
     shutil.move(args.out/'disk/workload.img', args.out/'workload.img')
     shutil.rmtree(args.out/'disk')
     if args.browser:
         shutil.rmtree(image)
+    print(file_sha(args.out/'compose-manifest.json'), file_sha(args.out/'workload.img'))
 
 
 def main():
@@ -180,6 +194,7 @@ def main():
     p.add_argument('--image', type=Path, required=True, help='the `image` output')
     p.add_argument('--base', type=Path, required=True,
                    help='guest image bundle: Image, initramfs.cpio.gz, rootfs.squashfs.verity, metadata.json, sha256sum.txt')
+    p.add_argument('--agent', choices=AGENTS, required=True)
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--question-runs', type=int, help='a read-only question workload for requests with this many runs')
     p.add_argument('--browser', type=Path, help='with --question-runs or --record: OCI layout of the tab-teleport guest image, run as the browser service')

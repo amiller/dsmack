@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"01a28c2e-ad3c-73e0-9786-542d85daafad"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"model rerouted: gpt-6.2-sol -> gpt-5.2 (HighRiskCyberActivity)"}}
+{"type":"item.completed","item":{"id":"item_1","type":"error","message":"Your account was flagged for potentially high-risk cyber activity and this request was routed to gpt-5.2 as a fallback. To regain access to gpt-5.3-codex, apply for trusted access: https://chatgpt.com/cyber or learn more: https://developers.openai.com/codex/concepts/cyber-safety"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"{\"answer\": \"yes\", \"rationale\": \"f returns 1 on line 2\", \"citations\": [{\"path\": \"src/a.py\", \"line\": 2}]}"}}
+{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":1,"reasoning_output_tokens":0}}

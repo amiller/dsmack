@@ -110,6 +110,9 @@ def from_guest_attest(blob, request_bytes, outputs, run, enrollment, cdhash, os_
     names = ['patch', 'verdict', 'state', *sorted(p.name for p in outputs.glob('run-*-transcript'))]
     artifacts = {n: sha((outputs/n).read_bytes()) for n in names if (outputs/n).exists()}
     head = outputs/'dashcam-head'
+    # A Codex turn's chain: each model call with the model requested and the models the provider reported.
+    models = (list(find.dashcam.model_calls(find.dashcam.verify(outputs/'dashcam-chain', head.read_text().strip())))
+              if (outputs/'dashcam-chain').exists() else None)
     return {'agent_sha256': sha(canonical(request['agent'])), 'manifest_sha256': sha(compose),
             'images': sorted({s['image'] for s in services.values()}),
             'commitment': None, 'inputs_sha256': request['inputs_sha256'],
@@ -117,7 +120,7 @@ def from_guest_attest(blob, request_bytes, outputs, run, enrollment, cdhash, os_
             'state_out': artifacts.get('state'), 'outputs': artifacts,
             'transcripts': [artifacts[n] for n in names if n.endswith('-transcript')],
             'verdict': json.loads((outputs/'verdict').read_bytes())['answer'] if 'verdict' in artifacts else None,
-            'dashcam': head.read_text().strip() if head.exists() else None,
+            'dashcam': head.read_text().strip() if head.exists() else None, 'models': models,
             'attest': {'head': a['head'].hex(), 'events': [[n, p.hex()] for n, p in a['system_events']],
                        'counter': signed['counter'], 'launch_counter': launch['counter']}}
 

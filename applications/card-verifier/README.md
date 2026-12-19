@@ -64,6 +64,13 @@ with its salt to its entry in `lines.json`; the page's other lines are in the ca
 A card directory may also hold `expect.json`, the `--expect` a relying party would pass for it; `cards.test.mjs` checks
 that it passes and fails with the prompt, answer or `bound_block_min` changed.
 
+A Codex card (`request.agent.cli` is `codex`) adds `dashcam-chain` and `dashcam-head`. Its transcripts are
+`codex exec --json` output, and its **Runs** layer checks that the chain hashes to the head `report_data` binds,
+then lists each model call's requested model, `response.model`, `openai-model` headers and status. A call served
+another model fails the layer unless `request.agent.count_reroutes` is set, in which case the verdict's `reroutes`
+and `mismatches` must equal the counts in the transcripts and the chain. The chain holds only those model fields;
+the sentinel does not record the account's headers, prompts or output.
+
 ## The layers
 
 | Layer | Checks | Rests on |

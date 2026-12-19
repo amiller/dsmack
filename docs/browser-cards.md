@@ -85,7 +85,7 @@ export DSMACK_MAC_HOST=mini-mesh
 A=applications/agent-turns/skill/dsmack-agent
 # 1. Send the fixture tab to the Mac, as teleport.py --emit would send a real one.
 ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-fixture.json' < applications/tab-teleport/browser/fixture-tab.json
-# 2. Record the three pages: 001 the start page, 002 /fills, 003 /payments.
+# 2. Record the three pages: 001 the start page, 002 /fills, 003 /payments. --record fixture reads the tab-fixture.json sent above.
 python3 $A run --record fixture --tools 'Bash(tt:*)' \
   --prompt 'Run `tt snap` on the start page. Then open /fills on the same site with `tt open` and run `tt snap`, then open /payments the same way and run `tt snap`. Do nothing else.' \
   --out local-data/fixture-record
@@ -102,7 +102,7 @@ node applications/card-verifier/verify.mjs local-data/fixture-view-user/card.tar
 python3 $A leak local-data/fixture-view-user/card.tar --against local-data/fixture-record
 ```
 
-Every run ends by writing `OUT/card/`. The record run prints its verdict: `C`, the ciphertext's sha256, and three snapshots from `http://localhost:8000`. The view answers `alice` in 3 of 3 runs, and its card holds line 1 of the start page; the verifier's Recording layer says the page's other line is in the card only as a salted hash, and `leak` finds no hits. The record brief names the paths `/fills` and `/payments` but no full URL, since `leak` reports a page's URL wherever it appears in the card, the record request included.
+Every run ends by writing `OUT/card/`. The record run prints its verdict: `C`, the ciphertext's sha256, and three snapshots from `http://localhost:8000`. The view answers `alice` in 3 of 3 runs, and its card holds line 1 of the start page; the verifier's Recording layer says the page's other line is in the card only as a salted hash, and `leak` finds no hits (on a hit it prints the card file, offset and page line, and exits 1). The made-by link and note are in `card.json` and on the verifier page. The record brief names the paths `/fills` and `/payments` but no full URL, since `leak` reports a page's URL wherever it appears in the card, the record request included.
 
 The same recording answers the fills and payments questions in `applications/card-verifier/cards/`: `view-fixture-fill` (`002/text.txt:1-5`, "Is there a fill of ACME, size 100?", yes), `view-fixture-no-fill` (the same lines, TYRELL, no) and `view-fixture-payment` (`003/text.txt:2-2,003/text.txt:4-4`, the header and one payment, "Did I pay @host $40 with memo souk-7f3a?", yes). Each has an `expect.json`, the check a relying party would run: `node verify.mjs <card> --json --expect <card>/expect.json` exits 0, and 1 if the card asked another question, got another answer or was bound to an earlier block.
 

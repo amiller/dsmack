@@ -8,10 +8,11 @@ sentinel service, which alone holds the token. The workload signs its results wi
 turn.from_guest_attest checks that here. No operator host or coordinator takes part in a turn.
 """
 import argparse
+from fnmatch import fnmatch
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shlex
 import shutil
 import subprocess
@@ -42,7 +43,9 @@ WORKLOADS = {None: ('dsmack-agent-turns-20261121', 'cd747238c3cfadbf9da00cce304c
              3: ('dsmack-agent-question-20261218', 'a503c76072427c05cc7ba601d818ecef1e4dac4c5640029bd43140b4a177b1df',
                  'c5821010669495c84fb269891098a55d771ac9036ae4404ad89be6bd30b9468b'),
              'browser': ('dsmack-agent-browser-proton-20261218', '9bb8e2c572c612cc7ef2a19a3e732d31d91f2c41bf23b0dc0e1ac3e7772c79d0',
-                         '5c3ee236e459067199246d4344c7ae3346376d8713f3cb7c7acebde73e57701a')}
+                         '5c3ee236e459067199246d4344c7ae3346376d8713f3cb7c7acebde73e57701a'),
+             'record': ('dsmack-agent-record-20261218', 'RECORD_MANIFEST', 'RECORD_WORKLOAD'),
+             'view': ('dsmack-agent-view-20261218', 'VIEW_MANIFEST', 'VIEW_WORKLOAD')}
 CDHASH = '0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f'
 OS_IMAGE = '8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030'
 # The one-year inference-only token from `claude setup-token`, mode 0600.
@@ -50,6 +53,8 @@ CREDENTIAL = '.dsmack/private-inputs/claude-oauth-token'
 # A browser turn's tab, sent with teleport.py --emit, and the Mac's WireGuard profile for the browser's Proton egress.
 TAB = '.dsmack/private-inputs/tab-{}.json'
 WG_PROFILE = '.config/egress/wg-tab-teleport-mini.conf'
+# The age key a record turn encrypts its recording to (age-keygen -o, mode 0600), on this machine only.
+RECORDING_KEY = Path.home()/'.config/dsmack/recording.key'
 # The Mac's compute pools pause while a runner VM runs whose session.json they cannot see under a run-* dir of
 # their --coexist-pool dirs; Layover's run-mini.sh links its guests into the same two state dirs.
 POOLS = ('ds', 'dl')
@@ -66,8 +71,9 @@ D=$HOME/$1; T=$D/t/$2; R=$D/runner; N=run-agent-turn-$2; P=$4
 # Other runner VMs (the Layover guests, the pools) may run; refuse only another turn.
 ! pgrep -f "$D/t/.*/session.json" >/dev/null || { echo 'another agent turn is running on the Mac' >&2; exit 3; }
 [ -z "${5:-}" ] || [ -f "$HOME/$5" ] || { echo "no tab at ~/$5: send it with teleport.py --emit" >&2; exit 3; }
-# inputs.img holds the credential and the tab; the tab file is deleted after its one run, whatever the outcome.
-trap 'rm -f "$T/inputs.img" ${5:+"$HOME/$5"}; for p in $P; do rm -f "$HOME/$p/$N"; done' EXIT
+# inputs.img holds the credential and the tab, tree.tar a view's recording; they and the tab file are deleted after
+# the one run, whatever the outcome.
+trap 'rm -f "$T/inputs.img" "$T/tree.tar" ${5:+"$HOME/$5"}; for p in $P; do rm -f "$HOME/$p/$N"; done' EXIT
 cd "$T"
 python3 -I -B helpers/export_subscription.py --source "$HOME/$3" --emit-credential-stdout | \
   python3 -I -B helpers/private_inputs.py $D/workload/compose-manifest.json inputs.img request.json tree.tar ${5:+"$HOME/$5" "$HOME/$6"}
@@ -178,13 +184,13 @@ def ssh(host, command, **kw):
     return subprocess.run(['ssh', host, command], check=True, **kw)
 
 
-def mac(request, inputs, out, kind, tab=None):
-    """Run the turn on the Mac with WORKLOADS[kind], for a browser turn with the tab TAB.format(tab), which the Mac
-    deletes after the run. Returns the checked turn record."""
+def mac(request, tree, out, kind, tab=None):
+    """Run the turn on the Mac with WORKLOADS[kind] and the inputs tar `tree`, for a browser turn with the tab
+    TAB.format(tab), which the Mac deletes after the run. Returns the checked turn record."""
     MAC_DIR, MANIFEST, _ = WORKLOADS[kind]
     run_id = uuid.uuid4().hex[:12]
     t = f'{MAC_DIR}/t/{run_id}'
-    ssh(MAC, f'mkdir -m700 -p {t} && tar -x -C {t}', input=bundle(request, inputs))
+    ssh(MAC, f'mkdir -m700 -p {t} && tar -x -C {t}', input=bundle(request, tree))
     try:
         browser = f' {TAB.format(tab)} {WG_PROFILE}' if tab else ''
         ssh(MAC, f'bash -s {MAC_DIR} {run_id} {CREDENTIAL} "{" ".join(POOLS)}"{browser}', input=MAC_RUN.encode())
@@ -206,21 +212,41 @@ def mac(request, inputs, out, kind, tab=None):
                                   out/'runner/enrollment', CDHASH, OS_IMAGE, MANIFEST)
 
 
-def bundle(request, inputs):
-    """A tar of request.json, tree.tar (the snapshot as the turn's `tree` slot) and the helpers the Mac runs."""
-    tree = io.BytesIO()
-    with tarfile.open(fileobj=tree, mode='w', format=tarfile.USTAR_FORMAT) as tar:
-        for path in sorted(p for p in inputs.rglob('*') if p.is_file()):
-            tar.add(path, str(path.relative_to(inputs)))
+def tar(files, **kw):
     raw = io.BytesIO()
-    with tarfile.open(fileobj=raw, mode='w') as tar:
-        files = [('request.json', request), ('tree.tar', tree.getvalue())]
-        files += [('helpers/' + name, path.read_bytes()) for name, path in HELPERS.items()]
-        for name, body in files:
+    with tarfile.open(fileobj=raw, mode='w', **kw) as t:
+        for name, body in files.items():
             info = tarfile.TarInfo(name)
             info.size = len(body)
-            tar.addfile(info, io.BytesIO(body))
+            t.addfile(info, io.BytesIO(body))
     return raw.getvalue()
+
+
+def tree_of(inputs):
+    """The inputs directory as the turn's tree.tar."""
+    return tar({str(p.relative_to(inputs)): p.read_bytes() for p in sorted(inputs.rglob('*')) if p.is_file()}, format=tarfile.USTAR_FORMAT)
+
+
+def bundle(request, tree):
+    """A tar of request.json, tree.tar (the inputs, the turn's `tree`) and the helpers the Mac runs."""
+    return tar({'request.json': request, 'tree.tar': tree, **{'helpers/' + n: p.read_bytes() for n, p in HELPERS.items()}})
+
+
+def view_tree(record, patterns):
+    """A view's inputs, in memory only: `index`, the recording's [[path, sha256], ...], and `files/`, the files of it
+    matching patterns (all if none). The recording is the record turn's recording.enc decrypted with RECORDING_KEY and
+    must hash to the C its verdict gives. Returns the tree, its tree_digest and the request's `recording`."""
+    c = json.loads((record/'artifacts/verdict').read_bytes())['recording']['C']
+    raw = subprocess.run(['age', '-d', '-i', str(RECORDING_KEY), str(record/'artifacts/recording.enc')], check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+        files = {m.name: t.extractfile(m).read() for m in t.getmembers()}
+    index = [[n, find.sha(b)] for n, b in files.items()]
+    find.require(find.sha(find.canonical(index)) == c, 'the decrypted recording is not the record turn\'s C')
+    tree = {'index': find.canonical(index)} | {'files/' + n: b for n, b in files.items() if not patterns or any(fnmatch(n, p) for p in patterns)}
+    find.require(len(tree) > 1, 'no recording file matches --stage')
+    rows = sorted(([n, find.sha(b)] for n, b in tree.items()), key=lambda r: PurePosixPath(r[0]).parts)
+    return (tar(tree, format=tarfile.USTAR_FORMAT), find.sha(find.canonical(rows)),
+            {'C': c, 'record_attestation': find.file_sha(record/'artifacts/attestation')})
 
 
 def latest_block():
@@ -231,24 +257,37 @@ def latest_block():
 
 def run(args):
     find.require(MAC, 'set DSMACK_MAC_HOST (README.md, Dispatch to the Mac)')
-    find.require(bool(args.repo) != bool(args.tab_secret), 'give --repo or --tab-secret')
-    find.require(not args.tab_secret or (args.answers and args.runs == 3), 'a browser turn is a 3-run question')
+    find.require([args.repo, args.tab_secret, args.record, args.view].count(None) == 3, 'give one of --repo, --tab-secret, --record, --view')
+    find.require(not (args.tab_secret or args.view) or (args.answers and args.runs == 3), 'a browser question or a view is a 3-run question')
+    find.require(not args.record or not args.answers, 'a record turn asks no question')
     out = args.out.resolve()
     out.mkdir(parents=True)
-    (out/'inputs').mkdir()
     agent = {'cli_version': CLI_VERSION, 'cli_sha256': CLI_SHA256,
              'model': args.model, 'tools': args.tools.split(','), 'max_turns': args.max_turns,
              'wall_seconds': args.wall_seconds, 'settings': {'disableAllHooks': True}}
     question = {'answers': args.answers.split(','), 'runs': args.runs, 'aggregate': args.aggregate} if args.answers else {}
-    question |= {'tab': True} if args.tab_secret else {}
-    digest = find.tree_digest(out/'inputs') if args.tab_secret else snapshot(args.repo.resolve(), out/'inputs')
+    if args.view:
+        tree, digest, question['recording'] = view_tree(args.view.resolve(), args.stage.split(',') if args.stage else [])
+        kind = 'view'
+    elif args.repo:
+        (out/'inputs').mkdir()
+        digest = snapshot(args.repo.resolve(), out/'inputs')
+        tree, kind = tree_of(out/'inputs'), args.runs if args.answers else None
+    else:
+        tree, digest, question['tab'], kind = tar({}, format=tarfile.USTAR_FORMAT), find.sha(b'[]'), True, 'record' if args.record else 'browser'
+        if args.record:
+            recipient = subprocess.run(['age-keygen', '-y', str(RECORDING_KEY)], check=True, capture_output=True, text=True).stdout.strip()
+            question['record'] = {'recipient': recipient}
     request = turn.canonical({'schema': 'dsmack-agent-turn/1', 'agent': agent, 'prompt': args.prompt,
                               'inputs_sha256': digest, 'state_in': None, 'bound_block': latest_block(), **question})
     (out/'request.json').write_bytes(request)
     print('out:', out, file=sys.stderr)
-    record = mac(request, out/'inputs', out, 'browser' if args.tab_secret else args.runs if args.answers else None, args.tab_secret)
+    record = mac(request, tree, out, kind, args.tab_secret or args.record)
     (out/'turn.json').write_text(json.dumps(record, indent=2))
-    if args.answers:
+    if args.record:
+        verdict = json.loads((out/'artifacts/verdict').read_bytes())
+        find.require(find.file_sha(out/'artifacts/recording.enc') == verdict['recording']['sha256'], 'recording.enc is not the verdict\'s')
+    if args.answers or args.record:
         return print((out/'artifacts'/'verdict').read_text())
     patch = out/'artifacts'/'patch'
     subprocess.run(['git', '-C', str(args.repo), 'apply', '--check', str(patch)], check=True)
@@ -263,6 +302,12 @@ def main():
     p.add_argument('--tab-secret', metavar='NAME', help='instead of --repo: a browser question about the tab on the Mac at ~/'
                    + TAB.format('NAME') + ' (teleport.py --emit), which reaches only the guest\'s browser and is deleted '
                    'after the run; give --tools Read,Bash(tt:*)')
+    p.add_argument('--record', metavar='NAME', help='instead of --repo: record pages of the tab NAME (as --tab-secret) '
+                   'into a recording encrypted to ' + str(RECORDING_KEY) + '; --prompt says which pages; give --tools \'Bash(tt:*)\'')
+    p.add_argument('--view', type=Path, metavar='RECORD_OUT', help='instead of --repo: a 3-run question about the recording of '
+                   'the record turn in RECORD_OUT, decrypted here and staged on the Mac for the one run; give --tools Read,Grep,Glob')
+    p.add_argument('--stage', help='with --view: comma-separated globs of the recording files the view sees (default all), '
+                   'such as \'*/text.txt\'; the verdict names them')
     p.add_argument('--prompt', required=True)
     p.add_argument('--out', type=Path, required=True, help='new local directory for the request and artifacts')
     p.add_argument('--tools', default='Read,Grep,Glob,Edit,Write')

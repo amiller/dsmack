@@ -1,7 +1,7 @@
 // Capture a tab into a bundle and apply a bundle; shared by the sender popup and the container's receiver.
 const site = host => host.split('.').slice(-2).join('.')
 
-const inPage = (tabId, func, args = []) =>
+export const inPage = (tabId, func, args = []) =>
   chrome.scripting.executeScript({ target: { tabId }, func, args }).then(r => r[0].result)
 
 function pageTraits() {

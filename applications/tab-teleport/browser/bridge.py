@@ -1,6 +1,7 @@
 # Loopback bridge between a client (sender, agent, tests) and the receiver extension in this container's browser.
-import json, subprocess, threading, time, uuid
+import base64, hashlib, io, json, subprocess, tarfile, threading, time, uuid
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
 
 cmds, waiting, cv = [], {}, threading.Condition()
 gen = 0  # browser generation; a poll begun before a trait restart belongs to the old browser and gets nothing
@@ -40,6 +41,39 @@ def x_input(op, a):
     elif op == 'scroll': xdo('click', '--repeat', abs(a['dy']), 5 if a['dy'] > 0 else 4)
     return {'id': None, 'ok': True, 'result': {}}
 
+# A record turn's pages, in /tmp, which is the browser service's private /run/dsmack in a guest.
+REC = Path('/tmp/recording')
+snaps = []
+
+def snap():
+    p = run('snap', {})['result']
+    d = REC/f'{len(snaps) + 1:03d}'
+    d.mkdir(parents=True)
+    t = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+    (d/'page.json').write_text(json.dumps({'url': p['url'], 'title': p['title'], 'time': t}))
+    (d/'text.txt').write_text(p['text'])
+    (d/'screen.jpg').write_bytes(base64.b64decode(p['jpeg'].split(',', 1)[1]))
+    snaps.append({'time': t, 'url': p['url']})
+    return {'id': None, 'ok': True, 'result': {'n': len(snaps), 'url': p['url']}}
+
+def seal(b):
+    """Add the record turn's transcript, then return C (find.py tree_digest of the recording: sha256 of the canonical
+    [[path, sha256], ...]), the recording as a deterministic tar encrypted with age to the request's recipient, and the
+    snapshots' times and URLs."""
+    REC.mkdir(exist_ok=True)
+    (REC/'transcript.jsonl').write_bytes(base64.b64decode(b['transcript']))
+    files = sorted(p for p in REC.rglob('*') if not p.is_dir())
+    rows = [[str(p.relative_to(REC)), hashlib.sha256(p.read_bytes()).hexdigest()] for p in files]
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode='w', format=tarfile.USTAR_FORMAT) as tar:
+        for (name, _), p in zip(rows, files):
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = p.stat().st_size, 0o600
+            tar.addfile(info, io.BytesIO(p.read_bytes()))
+    enc = subprocess.run(['age', '-r', b['recipient']], input=raw.getvalue(), capture_output=True, check=True).stdout
+    c = hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+    return {'C': c, 'enc': base64.b64encode(enc).decode(), 'snapshots': snaps}
+
 class H(BaseHTTPRequestHandler):
     def send(self, code, body=None):
         self.send_response(code); self.send_header('Content-Type', 'application/json'); self.end_headers()
@@ -64,8 +98,10 @@ class H(BaseHTTPRequestHandler):
                 if b == {}: b = json.load(open('/tmp/tab.json'))  # an agent turn's tab, which guest.sh stored
                 restarted = set_traits(b['traits'])
                 return self.send(200, {'restarted': restarted, **run('apply', b)})
+            if self.path == '/seal': return self.send(200, seal(b))
             if self.path == '/run':
                 op, args = b['op'], b.get('args', {})
+                if op == 'snap': return self.send(200, snap())
                 return self.send(200, x_input(op, args) if op in ('click', 'move', 'type', 'key', 'scroll') else run(op, args))
             self.send(404)
         except Exception as e: self.send(400, {'ok': False, 'error': f'{type(e).__name__}: {e}'})

@@ -150,7 +150,9 @@ def workload(args):
     if args.browser:
         image = args.out/'image'
         browser = merge(args.image, args.browser, image)
-    if args.question_runs:
+    if args.record:
+        raw = manifest(digest, args.base, ['recording.enc', 'verdict', 'attestation'], QUESTION_TIMEOUT_S, browser, args.wg_endpoint)
+    elif args.question_runs:
         runs = [f'run-{i}-transcript' for i in range(1, args.question_runs + 1)]
         raw = manifest(digest, args.base, runs + ['verdict', 'attestation'], QUESTION_TIMEOUT_S, browser, args.wg_endpoint)
     else:
@@ -180,8 +182,9 @@ def main():
                    help='guest image bundle: Image, initramfs.cpio.gz, rootfs.squashfs.verity, metadata.json, sha256sum.txt')
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--question-runs', type=int, help='a read-only question workload for requests with this many runs')
-    p.add_argument('--browser', type=Path, help='with --question-runs: OCI layout of the tab-teleport guest image, run as the browser service')
+    p.add_argument('--browser', type=Path, help='with --question-runs or --record: OCI layout of the tab-teleport guest image, run as the browser service')
     p.add_argument('--wg-endpoint', help='with --browser: IP:PORT of the WireGuard endpoint, the browser service\'s only egress')
+    p.add_argument('--record', action='store_true', help='with --browser: a record workload, whose artifacts are recording.enc, verdict and attestation')
     p.set_defaults(func=workload)
     args = parser.parse_args()
     for name, value in vars(args).items():

@@ -8,6 +8,7 @@
   tt type TEXT       type TEXT with real key events
   tt key KEYS        press keys, xdotool names (Return, ctrl+a, Tab)
   tt scroll DY       scroll DY wheel steps, positive is down
+  tt snap            add the current page (URL, text, screenshot) to the turn's sealed recording
 
 Pages never show their cookies here.
 """
@@ -51,6 +52,9 @@ def main(argv):
         fd, path = tempfile.mkstemp(suffix='.png', dir=os.environ['TMPDIR'])
         os.write(fd, base64.b64decode(run('screenshot')['png'].split(',', 1)[1]))
         return path
+    if op == 'snap':
+        r = run('snap')
+        return f"snapshot {r['n']}: {r['url']}"
     if op == 'click':
         run('click', x=float(args[0]), y=float(args[1]))
     elif op == 'type':

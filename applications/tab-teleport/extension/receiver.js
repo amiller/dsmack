@@ -1,5 +1,5 @@
 // Container side: poll the loopback bridge for commands and run them in one working tab.
-import { apply, capture, go, probe } from './tab.js'
+import { apply, capture, go, inPage, probe } from './tab.js'
 const B = 'http://127.0.0.1:7900'
 
 // After a trait restart the worker can start polling before the first window opens; the working tab is made then.
@@ -13,6 +13,10 @@ const ops = {
   viewport: async () => (await chrome.scripting.executeScript({ target: { tabId: (await tab()).id },
     func: () => ({ x: screenX + (outerWidth - innerWidth) / 2, y: screenY + outerHeight - innerHeight, w: innerWidth, h: innerHeight }) }))[0].result,
   screenshot: async () => ({ png: await chrome.tabs.captureVisibleTab({ format: 'png' }) }),
+  // A recording's page: its whole text and a JPEG of the viewport, and no cookies.
+  snap: async () => { const t = await tab()
+    return { url: t.url, title: t.title, text: await inPage(t.id, () => document.body.innerText),
+      jpeg: await chrome.tabs.captureVisibleTab({ format: 'jpeg', quality: 70 }) } },
 }
 
 async function loop() {

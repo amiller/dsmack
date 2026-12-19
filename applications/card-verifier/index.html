@@ -52,7 +52,7 @@ const link = (txt, href) => href ? el("a", txt, { href }) : el("span", txt);
 const r = await verifyCard(get, { rpc }).catch((e) => { $("status").textContent = `Card "${name}" could not be verified: ${e.message || e}`; throw e; });
 document.title = `Card: ${r.card.title}`;
 $("status").textContent = `Card "${name}" (title from card.json, not checked): ${r.card.title}`;
-$("head").textContent = `${r.request.agent.model} answered "${r.verdict.answer}" in ${r.verdict.run_answers.filter((x) => x === r.verdict.answer).length} of ${r.request.runs} runs; ${r.counts.passed} checks passed, ${r.counts.failed} failed`;
+$("head").textContent = `${r.head}; ${r.counts.passed} checks passed, ${r.counts.failed} failed`;
 $("claim").textContent = r.claim;
 $("meta").textContent = `Registry state read at Base Sepolia block ${r.block.number}${r.block.time ? ` (${new Date(r.block.time * 1000).toISOString()})` : ""} over ${r.rpc}. ${r.counts.stated} layers state facts and are not counted as checks.`;
 $("prompt-h").textContent = `Prompt the agent was given: request.prompt plus find.py's suffix at ${r.prompt.commit.slice(0, 7)}`;

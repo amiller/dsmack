@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Round trip with no real session: log into the fixture in one browser, capture the tab, start a fresh
 browser, teleport the tab in with different traits, and check cookies, storage and traits arrived."""
-import json, subprocess, time, urllib.request
+import base64, hashlib, io, json, subprocess, tarfile, time, urllib.request
 B, D = 'http://127.0.0.1:7901', ['docker', 'compose', '-p', 'tt-test', '-f', 'compose.yml']
 
 def post(path, body):
@@ -36,4 +36,18 @@ post('/run', {'op': 'click', 'args': {'x': 250, 'y': 320}}); post('/run', {'op':
 p = post('/run', {'op': 'probe'})
 assert p['focused'] == 'hello' and p['title'] == 'trusted:true', (p['focused'], p['title'])
 print('ok: cookies', len(b['cookies']), 'traits', b['traits'])
+
+# A record turn's snap and seal: decrypt with a fresh age key and check C is the recording's tree_digest (find.py).
+assert post('/run', {'op': 'snap'})['n'] == 1
+age = lambda *a, **kw: subprocess.run(D + ['exec', '-T', 'browser', *a], capture_output=True, check=True, **kw).stdout
+recipient = age('sh', '-c', 'age-keygen -o /tmp/k 2>/dev/null && age-keygen -y /tmp/k', text=True).strip()
+s = post('/seal', {'recipient': recipient, 'transcript': base64.b64encode(b'{"type":"result"}\n').decode()})
+raw = age('age', '-d', '-i', '/tmp/k', input=base64.b64decode(s['enc']))
+with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+    files = {m.name: tar.extractfile(m).read() for m in tar.getmembers()}
+rows = [[n, hashlib.sha256(v).hexdigest()] for n, v in files.items()]
+assert b'logged in as alice' in files['001/text.txt'] and set(json.loads(files['001/page.json'])) == {'url', 'title', 'time'}
+assert [r[0] for r in rows] == ['001/page.json', '001/screen.jpg', '001/text.txt', 'transcript.jsonl'], rows
+assert s['C'] == hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+print('ok: recording', s['C'], s['snapshots'])
 subprocess.run(D + ['down'], check=True, capture_output=True)

@@ -29,6 +29,8 @@ b64 = lambda raw: base64.b64encode(raw).decode()
 tree_b64 = b64(gzip.compress(open(tree, 'rb').read(), mtime=0))
 CHUNK = 96 << 10  # Linux caps one env string at 128 KiB
 parts = {'TREE_%d' % i: tree_b64[o:o + CHUNK] for i, o in enumerate(range(0, len(tree_b64), CHUNK))}
+if not set(parts) <= {e['name'] for e in json.loads(manifest)['allowed_envs']}:
+    raise SystemExit('the inputs are %d bytes gzipped and in base64, more than the workload takes' % len(tree_b64))
 if len(sys.argv) > 5:
     tab_b64 = b64(gzip.compress(open(sys.argv[5], 'rb').read(), mtime=0))
     tab = {'TAB_%d' % i: tab_b64[o:o + CHUNK] for i, o in enumerate(range(0, len(tab_b64), CHUNK))}

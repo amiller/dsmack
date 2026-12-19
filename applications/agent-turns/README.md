@@ -185,8 +185,8 @@ workload sha256 that `mac.py workload` prints.
 
 ### Run a Codex card
 
-The Codex workload is installed on the mini in `~/dsmack-agent-turns-codex-20261219`
-(image `sha256:fa19d63e…`, `runner` linked to `~/dsmack-agent-turns-20261121/runner`),
+The Codex workload is installed on the mini in `~/dsmack-agent-turns-codex-20261219-models`
+(image `sha256:3806b3ea…`, `runner` linked to `~/dsmack-agent-turns-20261121/runner`),
 and codex-cli 0.177.4 for macOS (the npm package's `codex` binary) in `~/.dsmack/bin/codex`.
 Once, on the Mac, log in to ChatGPT for turns only, in a Codex home of its own
 (`~/.dsmack/codex`, mode 0700). The sentinel may refresh this login's tokens inside a
@@ -330,7 +330,7 @@ links `runner` to it:
   `runner/base/`: the base bundle (`cp -c` clones).
 - each workload dir's `workload/`: `workload.img` and `compose-manifest.json` from
   its `mac.py workload` output; the edit workload is in `~/dsmack-agent-edit-20261219`
-  and the Codex workload in `~/dsmack-agent-turns-codex-20261219`.
+  and the Codex workload in `~/dsmack-agent-turns-codex-20261219-models`.
 
 `skill/dsmack-agent doctor [--agent codex]` checks all of this, the credential file, the disk and
 whether another turn is running, without launching; `--agent` picks whose credential it checks. The Mac's compute pools pause

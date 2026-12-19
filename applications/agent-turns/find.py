@@ -280,7 +280,7 @@ def record(spec, output, cli, endpoint):
     sealed = tt.post('/seal', {'recipient': spec['record']['recipient'],
                                'transcript': base64.b64encode((work/'run-1-transcript').read_bytes()).decode()})
     enc = base64.b64decode(sealed['enc'])
-    (output/'recording.enc').write_bytes(enc)
+    (output/'recording-enc').write_bytes(enc)
     snapshots = [{'time': s['time'], 'origin': '{0.scheme}://{0.netloc}'.format(urlsplit(s['url']))} for s in sealed['snapshots']]
     verdict = {'answer': None, 'recording': {'C': sealed['C'], 'sha256': sha(enc), 'snapshots': snapshots},
                'num_turns': turns, 'observed_models': models}

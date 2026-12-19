@@ -122,7 +122,7 @@ class FindTest(unittest.TestCase):
         self.assertIn(b'"type": "result"', __import__('base64').b64decode(post.call_args.args[1]['transcript']))
         self.assertEqual(verdict['recording'], {'C': 'c'*64, 'sha256': find.sha(b'enc'),
                                                 'snapshots': [{'time': 't', 'origin': 'https://claude.ai'}]})
-        self.assertEqual(sorted(p.name for p in (self.tmp/'out-record').iterdir()), ['recording.enc', 'verdict'])
+        self.assertEqual(sorted(p.name for p in (self.tmp/'out-record').iterdir()), ['recording-enc', 'verdict'])
 
     def view_inputs(self, staged):
         rows = [['001/text.txt', find.sha(b'alice\n')], ['src/a.py', find.file_sha(self.inputs/'src'/'a.py')]]

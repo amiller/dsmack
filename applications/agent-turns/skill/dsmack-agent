@@ -234,10 +234,10 @@ def bundle(request, tree):
 
 def view_tree(record, patterns):
     """A view's inputs, in memory only: `index`, the recording's [[path, sha256], ...], and `files/`, the files of it
-    matching patterns (all if none). The recording is the record turn's recording.enc decrypted with RECORDING_KEY and
+    matching patterns (all if none). The recording is the record turn's recording-enc decrypted with RECORDING_KEY and
     must hash to the C its verdict gives. Returns the tree, its tree_digest and the request's `recording`."""
     c = json.loads((record/'artifacts/verdict').read_bytes())['recording']['C']
-    raw = subprocess.run(['age', '-d', '-i', str(RECORDING_KEY), str(record/'artifacts/recording.enc')], check=True, capture_output=True).stdout
+    raw = subprocess.run(['age', '-d', '-i', str(RECORDING_KEY), str(record/'artifacts/recording-enc')], check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(raw)) as t:
         files = {m.name: t.extractfile(m).read() for m in t.getmembers()}
     index = [[n, find.sha(b)] for n, b in files.items()]
@@ -286,7 +286,7 @@ def run(args):
     (out/'turn.json').write_text(json.dumps(record, indent=2))
     if args.record:
         verdict = json.loads((out/'artifacts/verdict').read_bytes())
-        find.require(find.file_sha(out/'artifacts/recording.enc') == verdict['recording']['sha256'], 'recording.enc is not the verdict\'s')
+        find.require(find.file_sha(out/'artifacts/recording-enc') == verdict['recording']['sha256'], 'recording-enc is not the verdict\'s')
     if args.answers or args.record:
         return print((out/'artifacts'/'verdict').read_text())
     patch = out/'artifacts'/'patch'

@@ -28,6 +28,12 @@ own agent from the trusted and unchecked lists.
 - `inputs.txt` and `inputs/`: the input files. A browser card whose request has `"tab": true` has none: the tab
   reached the browser service as a private input and is not in the card.
 
+A record card (request with `record`) has no transcripts: its `verdict` gives the recording's C, the sha256 of
+`recording-enc` (not in the card) and each snapshot's time and origin, and a **Recording** layer takes the place of
+Runs. A view card (request with `recording`) names its record card in `card.json` (`"record": "<card dir>"`, a
+sibling); its **Recording** layer, in place of Inputs, verifies that card in full and checks that the request names
+its attestation's sha256 and its C, and that the view ran after the record.
+
 ## The layers
 
 | Layer | Checks | Rests on |

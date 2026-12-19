@@ -190,14 +190,14 @@ export async function verifyCard(load, { rpc = RPC } = {}) {
   const model = request.agent.model, tools = request.agent.tools.map((t) => t.split("(")[0]);
   ctx.runs = transcripts.map((t, i) => ({ n: i + 1, calls: t.calls, turns: t.result.num_turns, version: t.init[0]?.claude_code_version,
     models: [...new Set(t.turns.map((e) => e.message.model))], thinking: t.thinking }));
-  if (record) await step("Recording", "The record turn's verdict gives C (the recording's tree_digest), the sha256 of recording.enc and each snapshot's time and origin; find.py checked the run was the pinned model using only allowed tools, and sealed its transcript in the recording", async (v) => {
+  if (record) await step("Recording", "The record turn's verdict gives C (the recording's tree_digest), the sha256 of recording-enc and each snapshot's time and origin; find.py checked the run was the pinned model using only allowed tools, and sealed its transcript in the recording", async (v) => {
     const rec = verdict.recording;
     must(verdict.answer === null && /^[0-9a-f]{64}$/.test(rec.C) && /^[0-9a-f]{64}$/.test(rec.sha256), "verdict is not a record turn's");
     must(eq(verdict.observed_models, [model]), "verdict's observed models are not the pinned model");
     must(verdict.num_turns <= request.agent.max_turns, "more turns than the request allows");
-    v("Recipient", `${request.record.recipient} (age X25519; the request binds it, and only its holder can decrypt recording.enc)`);
+    v("Recipient", `${request.record.recipient} (age X25519; the request binds it, and only its holder can decrypt recording-enc)`);
     v("C", rec.C);
-    v("recording.enc sha256", `${rec.sha256} (the ciphertext is not in the card)`);
+    v("recording-enc sha256", `${rec.sha256} (the ciphertext is not in the card)`);
     v("Snapshots", rec.snapshots.length ? rec.snapshots.map((x) => `${x.time} ${x.origin}`).join("; ") + " (guest clock)" : "none");
     v("Run", `${verdict.num_turns} turns, ${verdict.observed_models.join(", ")}; the transcript is in the recording`);
   });

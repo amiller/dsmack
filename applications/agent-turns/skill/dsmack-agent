@@ -350,7 +350,9 @@ def card_files(out, source):
             'chain': CHAIN, 'evidence_block': evidence_block()}
     inputs = sorted(p for p in (out/'inputs').rglob('*') if p.is_file()) if (out/'inputs').exists() else []
     files = {'card.json': json.dumps(card, indent=2).encode() + b'\n', 'request.json': (out/'request.json').read_bytes(),
-             **{n: (out/'artifacts'/n).read_bytes() for n in ['verdict', 'attestation'] + sorted(p.name for p in (out/'artifacts').glob('run-*-transcript'))},
+             # report_data binds the transcripts and the dashcam head, not run-N-verdict or run-N-stderr, which stay out.
+             **{n: (out/'artifacts'/n).read_bytes() for n in ['verdict', 'attestation'] + sorted(p.name for p in (out/'artifacts').glob('run-*-transcript'))
+                + [n for n in ('dashcam-chain', 'dashcam-head') if (out/'artifacts'/n).exists()]},
              **{n: (out/'out'/n).read_bytes() for n in ('compose-manifest.bin', 'launch-client-data.bin', 'launch-assertion.cbor')},
              'inputs.txt': ''.join(f'inputs/{p.relative_to(out/"inputs")}\n' for p in inputs).encode(),
              **{f'inputs/{p.relative_to(out/"inputs")}': p.read_bytes() for p in inputs}}

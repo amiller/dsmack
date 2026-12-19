@@ -13,6 +13,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import selectors
 import shutil
 import signal
@@ -178,11 +179,11 @@ def observe(transcript, agent):
 
 
 def codex_command(cli, agent, text, endpoint):
-    config = {'model_provider': 'sentinel', 'model_providers.sentinel.name': 'dsmack sentinel',
+    config = {**agent['settings'], 'model_provider': 'sentinel', 'model_providers.sentinel.name': 'dsmack sentinel',
               'model_providers.sentinel.base_url': endpoint + '/backend-api/codex',
               'model_providers.sentinel.wire_api': 'responses', 'model_providers.sentinel.env_key': CODEX_KEY_ENV,
               'model_providers.sentinel.supports_websockets': False, 'model_providers.sentinel.request_max_retries': 0,
-              'model_providers.sentinel.stream_max_retries': 0, 'approval_policy': 'never', **agent['settings']}
+              'model_providers.sentinel.stream_max_retries': 0, 'approval_policy': 'never'}
     # codex-cli 0.177.4 exec ignores `-a never` and asks for approvals unless approval_policy is set.
     return [str(cli), 'exec', '--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check',
             '--sandbox', agent['sandbox'], '-m', agent['model'],
@@ -323,6 +324,8 @@ def run(spec, inputs, output, cli):
     require(codex or set(agent['tools']) <= (READ_ONLY_TOOLS | {BROWSER_TOOL} if browsing else READ_ONLY_TOOLS if asking else EDIT_TOOLS),
             'tool outside the turn type')
     require(asking != ('record' in spec) if browsing else 'record' not in spec, 'a browser turn asks a question or records')
+    # Settings could add hooks, a Claude Code shell or a Codex provider, so a turn takes these and no others.
+    require(agent['settings'] == ({'web_search': 'disabled'} if codex else {'disableAllHooks': True}), 'agent.settings')
     verdict = turn_runs(spec, inputs, output, cli, asking, browsing)
     if codex:
         close_dashcam(fetch_dashcam(os.environ['SENTINEL_ENDPOINT']), output)
@@ -402,7 +405,9 @@ def view_inputs(inputs, c):
         require([page + '/lines.json', sha(lines_json)] in index, page + '/lines.json is not in the recording')
         hashes, excerpt = json.loads(lines_json), json.loads(p.read_bytes())
         a, b = map(int, p.name.split(':')[1].split('-'))
+        # A salt is the bridge's 16 random bytes; a longer one could carry the start of its line and change the line shown.
         require(1 <= a <= b <= len(hashes) and len(excerpt['lines']) == len(excerpt['salts']) == b - a + 1
+                and all(type(salt) is str and re.fullmatch('[0-9a-f]{32}', salt) for salt in excerpt['salts'])
                 and all(sha(bytes.fromhex(salt) + line.encode()) == hashes[a - 1 + i]
                         for i, (line, salt) in enumerate(zip(excerpt['lines'], excerpt['salts']))),
                 f'staged line not in {page}/lines.json at {p.name}')

@@ -154,7 +154,7 @@ class FindTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not in the recording'):
             self.run_mode('ok')
 
-    def view_lines(self, staged_line):
+    def view_lines(self, staged_line, salt=bytes([1])*16):
         """A view of src/a.py whole and line 2 of page 001, whose text is 'alice\\nbob\\ncarol'."""
         self.view_inputs(['src'])
         salts = [bytes([i])*16 for i in range(3)]
@@ -163,7 +163,7 @@ class FindTest(unittest.TestCase):
         (self.inputs/'index').write_bytes(find.canonical(rows))
         (self.inputs/'lines'/'001').mkdir(parents=True)
         (self.inputs/'lines'/'001'/'lines.json').write_bytes(lines_json)
-        (self.inputs/'lines'/'001'/'text.txt:2-2').write_bytes(find.canonical({'lines': [staged_line], 'salts': [salts[1].hex()]}))
+        (self.inputs/'lines'/'001'/'text.txt:2-2').write_bytes(find.canonical({'lines': [staged_line], 'salts': [salt.hex()]}))
         self.spec |= {'recording': {'C': find.sha(find.canonical(rows)), 'record_attestation': '0'*64},
                       'inputs_sha256': find.tree_digest(self.inputs)}
 
@@ -186,6 +186,17 @@ class FindTest(unittest.TestCase):
     def test_view_line_absent_from_lines_json_refused(self):
         self.view_lines('mallory')
         with self.assertRaisesRegex(ValueError, 'staged line not in 001/lines.json'):
+            self.run_mode('ok')
+
+    def test_view_line_with_its_start_moved_into_the_salt_refused(self):
+        # 'ob' with a 17-byte salt ending in b'b' hashes to the entry of 'bob', so only the salt's length catches it.
+        self.view_lines('ob', bytes([1])*16 + b'b')
+        with self.assertRaisesRegex(ValueError, 'staged line not in 001/lines.json'):
+            self.run_mode('ok')
+
+    def test_settings_beyond_disable_all_hooks_refused(self):
+        self.spec['agent']['settings'] = {'disableAllHooks': True, 'apiKeyHelper': 'cat /etc/hostname'}
+        with self.assertRaisesRegex(ValueError, 'agent.settings'):
             self.run_mode('ok')
 
     def test_substituted_model_refused(self):

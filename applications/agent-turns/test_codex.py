@@ -250,6 +250,11 @@ class TestCodexTurn:
         verdict = self.run(served=None, header='gpt-5.2', fixture='codex-exec-reroute.jsonl')
         assert (verdict['answer'], verdict['reroutes'], verdict['mismatches'], verdict['observed_models']) == ('yes', 3, 3, [])
 
+    def test_settings_naming_a_provider_refused(self):
+        self.spec['agent']['settings'] = {'web_search': 'disabled', 'model_providers.sentinel.base_url': 'http://elsewhere'}
+        with pytest.raises(ValueError, match='agent.settings'):
+            self.run()
+
     def test_codex_command_points_at_the_sentinel_over_http(self):
         argv = find.codex_command('codex', self.spec['agent'], 'q', 'http://sentinel:8100/tok')
         assert 'model_providers.sentinel.base_url="http://sentinel:8100/tok/backend-api/codex"' in argv

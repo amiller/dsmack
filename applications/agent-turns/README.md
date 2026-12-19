@@ -255,6 +255,15 @@ memory and searches every file of a view's card (directory or bundle) for each r
 characters that the view did not stage as a line range, and for each page's URL; it prints the file, offset and page
 line of each hit, never the text, and exits 1 on a hit.
 
+`studio DIR [--port N]` serves the same steps as a page on 127.0.0.1, at a URL with a random token that it prints. It
+lists the record turns' OUT dirs under DIR with each record card's verifier result and their views. Opening a
+recording decrypts it in the studio process and shows each page's numbered lines beside its screenshot; the maker
+drags over lines to stage ranges (or stages a page's whole text or screenshot), writes the question and answers, and
+the page shows the bytes the view would carry from the recording and `leak`'s scan of them, of the question and of
+the record card. Run starts `run --view` into a new OUT under DIR, and the finished card opens in the card verifier's
+own page; Write bundle runs `card OUT --tar`. The recording's text goes only to the page; the studio writes nothing
+but what `run` and `card` write.
+
 The view's inputs travel as private env values, so the staged files must stay under about 550 KiB gzipped; stage
 the text files (`--stage '*/text.txt,*/page.json'`) when the screenshots do not fit.
 

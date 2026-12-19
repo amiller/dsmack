@@ -8,6 +8,7 @@ sentinel service, which alone holds the token. The workload signs its results wi
 turn.from_guest_attest checks that here. No operator host or coordinator takes part in a turn.
 """
 import argparse
+import functools
 from fnmatch import fnmatch
 import io
 import json
@@ -25,6 +26,7 @@ import uuid
 TURNS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TURNS))
 import find
+import studio
 import turn
 
 CLI_VERSION, CLI_SHA256 = '2.1.187', 'b49be8a5e565bf2d45b50d2de62017b25462131acc9425d2fdb98b8f29c9dce2'
@@ -259,6 +261,7 @@ def bundle(request, tree):
     return tar({'request.json': request, 'tree.tar': tree, **{'helpers/' + n: p.read_bytes() for n, p in HELPERS.items()}})
 
 
+@functools.cache
 def recording(record):
     """C and the files of the recording of the record turn in `record`, decrypted in memory with RECORDING_KEY."""
     c = json.loads((record/'artifacts/verdict').read_bytes())['recording']['C']
@@ -269,10 +272,36 @@ def recording(record):
     return c, files
 
 
+def leak_hits(card, files, staged):
+    """Each line of the recording `files` that is not in `staged` ({(page, line number)}) and each page's URL, found in
+    the files of `card` ({name: bytes}) as raw text or JSON-escaped: a list of (card file, first offset, times, label)
+    and the number of needles. A file staged whole counts as not staged line by line."""
+    pages = {n.split('/')[0]: files[n].decode().split('\n') for n in files if n.endswith('/text.txt')}
+    shown = {pages[page][n - 1] for page, n in staged}
+    # Lines under 8 characters ("Ultra", "$", "1") match unrelated bytes everywhere.
+    needles = [(f'{page}/text.txt line {n}', line) for page, lines in sorted(pages.items()) for n, line in enumerate(lines, 1)
+               if len(line.strip()) >= 8 and (page, n) not in staged and line not in shown]
+    needles += [(f'{n.split("/")[0]}/page.json url', json.loads(files[n])['url']) for n in sorted(files) if n.endswith('/page.json')]
+    hits = []
+    for name, body in card.items():
+        for label, text in needles:
+            forms = {text.encode(), json.dumps(text, ensure_ascii=False)[1:-1].encode(), json.dumps(text)[1:-1].encode()}
+            found = sorted(m.start() for f in forms for m in re.finditer(re.escape(f), body))
+            if found:
+                hits.append((name, found[0], len(found), label))
+    return hits, len(needles)
+
+
+def staged_lines(patterns):
+    """{(page, line number)} of the line ranges NNN/text.txt:A-B among `patterns`."""
+    ranges = [re.fullmatch(r'(\d+)/text\.txt:(\d+)-(\d+)', s) for s in patterns]
+    return {(m[1], n) for m in ranges if m for n in range(int(m[2]), int(m[3]) + 1)}
+
+
 def leak(args):
     """Search every file of a view's card (a directory or bundle) for each line of the recording's pages that the view
-    did not stage as a line range, and for each page's URL, as raw text and JSON-escaped. A file staged whole counts as
-    not staged line by line. Prints the card file, first byte offset and page line of each hit, never its text; exits 1 on a hit."""
+    did not stage as a line range, and for each page's URL (leak_hits). Prints the card file, first byte offset and page
+    line of each hit, never its text; exits 1 on a hit."""
     if args.card.is_file():
         with tarfile.open(args.card) as t:
             card = {m.name: t.extractfile(m).read() for m in t.getmembers() if m.isfile()}
@@ -280,24 +309,11 @@ def leak(args):
         card = {str(p.relative_to(args.card)): p.read_bytes() for p in sorted(args.card.rglob('*')) if p.is_file()}
     c, files = recording(args.against.resolve())
     find.require(json.loads(card['request.json'])['recording']['C'] == c, 'the card is not a view of this recording')
-    ranges = [re.fullmatch(r'(\d+)/text\.txt:(\d+)-(\d+)', s) for s in json.loads(card['verdict'])['staged']]
-    staged = {(m[1], n) for m in ranges if m for n in range(int(m[2]), int(m[3]) + 1)}
-    pages = {n.split('/')[0]: files[n].decode().split('\n') for n in files if n.endswith('/text.txt')}
-    shown = {lines[n - 1] for page, n in staged for lines in [pages[page]]}
-    # Lines under 8 characters ("Ultra", "$", "1") match unrelated bytes everywhere.
-    needles = [(f'{page}/text.txt line {n}', line) for page, lines in sorted(pages.items()) for n, line in enumerate(lines, 1)
-               if len(line.strip()) >= 8 and (page, n) not in staged and line not in shown]
-    needles += [(f'{n.split("/")[0]}/page.json url', json.loads(files[n])['url']) for n in sorted(files) if n.endswith('/page.json')]
-    hits = 0
-    for name, body in card.items():
-        for label, text in needles:
-            forms = {text.encode(), json.dumps(text, ensure_ascii=False)[1:-1].encode(), json.dumps(text)[1:-1].encode()}
-            found = sorted(m.start() for f in forms for m in re.finditer(re.escape(f), body))
-            if found:
-                hits += 1
-                print(f'{name} offset {found[0]} ({len(found)} times): {label}')
-    print(f'{hits} hits of {len(needles)} unstaged lines of 8+ characters and URLs in {len(card)} card files', file=sys.stderr)
-    sys.exit(hits > 0)
+    hits, needles = leak_hits(card, files, staged_lines(json.loads(card['verdict'])['staged']))
+    for name, offset, times, label in hits:
+        print(f'{name} offset {offset} ({times} times): {label}')
+    print(f'{len(hits)} hits of {needles} unstaged lines of 8+ characters and URLs in {len(card)} card files', file=sys.stderr)
+    sys.exit(len(hits) > 0)
 
 
 def view_tree(record, patterns):
@@ -461,6 +477,10 @@ def main():
     p.add_argument('card', type=Path, metavar='CARD', help='a card directory or bundle')
     p.add_argument('--against', type=Path, required=True, metavar='RECORD_OUT', help='the record turn\'s OUT')
     p.set_defaults(func=leak)
+    p = sub.add_parser('studio', help='serve on 127.0.0.1 a page for making views of the recordings under DIR')
+    p.add_argument('dir', type=Path, metavar='DIR', help='the directory holding record turns\' OUT dirs; views are written there')
+    p.add_argument('--port', type=int, default=0)
+    p.set_defaults(func=lambda a: studio.serve(a.dir.resolve(), a.port, recording, view_tree, leak_hits, staged_lines))
     sub.add_parser('doctor', help='check the Mac for run without launching').set_defaults(func=doctor)
     args = parser.parse_args()
     args.func(args)

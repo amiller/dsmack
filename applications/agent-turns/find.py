@@ -87,13 +87,13 @@ def edit_prompt(spec):
             'End with a short summary of what you changed.')
 
 
-def bounded_process(argv, cwd, env, seconds):
+def bounded_process(argv, cwd, env, seconds, max_stdout=MAX_STDOUT):
     out, err = bytearray(), bytearray()
     proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             cwd=cwd, env=env, start_new_session=True)
     deadline, failure = time.monotonic()+seconds, None
     selector = selectors.DefaultSelector()
-    selector.register(proc.stdout, selectors.EVENT_READ, (out, MAX_STDOUT))
+    selector.register(proc.stdout, selectors.EVENT_READ, (out, max_stdout))
     selector.register(proc.stderr, selectors.EVENT_READ, (err, MAX_STDERR))
     try:
         while selector.get_map() and not failure:
@@ -272,6 +272,13 @@ def wait_for_sentinel(endpoint, seconds=60):
             time.sleep(1)
 
 
+def from_env(spec, inputs):
+    """Write the base64 env value TURN to spec, and TREE_0, TREE_1, ... joined to inputs."""
+    spec.write_bytes(base64.b64decode(os.environ.pop('TURN')))
+    parts = sorted((k for k in os.environ if k.startswith('TREE_')), key=lambda k: int(k[5:]))
+    inputs.write_bytes(base64.b64decode(''.join(os.environ.pop(k) for k in parts)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--spec', type=Path, required=True)
@@ -283,9 +290,7 @@ def main():
                         help='first write the base64 env value TURN to --spec, and TREE_0, TREE_1, ... joined to --inputs')
     args = parser.parse_args()
     if args.from_env:
-        args.spec.write_bytes(base64.b64decode(os.environ.pop('TURN')))
-        parts = sorted((k for k in os.environ if k.startswith('TREE_')), key=lambda k: int(k[5:]))
-        args.inputs.write_bytes(base64.b64decode(''.join(os.environ.pop(k) for k in parts)))
+        from_env(args.spec, args.inputs)
     inputs = unpack(args.inputs) if args.inputs.is_file() else args.inputs.resolve()
     request = args.spec.read_bytes()
     wait_for_sentinel(os.environ['SENTINEL_ENDPOINT'])

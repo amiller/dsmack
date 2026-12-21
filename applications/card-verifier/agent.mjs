@@ -132,7 +132,7 @@ ${v.challenge_command ? `
 <p>Then you run this, which checks the card and the signature together:</p>
 <div id="chk">${copy(v.challenge_command)}</div>
 </section>` : ""}
-<section><h2>Everything this card reveals from the account</h2>
+<section><h2>Everything this card reveals${s.kind === "repo-files" ? "" : " from the account"}</h2>
 <p>${esc(e.reveals)}</p>
 ${e.lines ? `<div class="reveal">${Object.entries(e.lines).map(([k, ls]) => `<pre>${esc(ls.join("\n"))}</pre>`).join("")}</div>` : ""}
 ${e.files ? `<div class="reveal"><pre>${esc(e.files.join("\n"))}</pre></div>` : ""}

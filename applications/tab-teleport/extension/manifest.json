@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Tab Teleport",
+  "version": "0.1.0",
+  "description": "Moves the current tab (cookies, storage, browser traits) into an attested browser.",
+  "permissions": ["cookies", "scripting", "tabs", "activeTab", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "action": {"default_popup": "popup.html"}
+}

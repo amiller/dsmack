@@ -1,43 +1,94 @@
 #!/usr/bin/env python3
-"""dsmack-agent run: hand a coding task on a git checkout to the pinned agent and get back a patch.
+"""dsmack-agent run: hand a coding task on a git checkout to the pinned agent and get back a patch, or (with --answers)
+ask Claude Code or (with --agent codex) Codex a question about it and get back the verdict.
 
 The working tree is snapshotted and sent with a dsmack-agent-turn/1 request to the attested Mac. The Mac writes a
-private input disk with the request, the snapshot and its Claude setup token, and boots the agent-turns workload
-(mac.py) once on the pinned runner and base image. In the guest the agent's model calls go through the compose's
+private input disk with the request, the snapshot and its Claude setup token or Codex auth.json, and boots the
+agent-turns workload (mac.py) once on the pinned runner and base image. In the guest the agent's model calls go through the compose's
 sentinel service, which alone holds the token. The workload signs its results with the guest Attest, and
 turn.from_guest_attest checks that here. No operator host or coordinator takes part in a turn.
 """
 import argparse
+import functools
+from fnmatch import fnmatch
+import html
 import io
 import json
 import os
-from pathlib import Path
+import re
+from pathlib import Path, PurePosixPath
 import shlex
 import shutil
 import subprocess
 import sys
 import tarfile
+import unicodedata
+import urllib.parse
+import urllib.request
 import uuid
 
 TURNS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TURNS))
 import find
+import studio
 import turn
 
 CLI_VERSION, CLI_SHA256 = '2.1.187', 'b49be8a5e565bf2d45b50d2de62017b25462131acc9425d2fdb98b8f29c9dce2'
+CODEX_VERSION, CODEX_SHA256 = '0.177.4', '8258eb0e4ebc1e36afd199f9f043b3b7c81fd3bbd164f497838d5a3c0566c8a5'
 # The snapshot tar travels base64-encoded in a private env value; the guest caps all env values at 1 MiB in total.
 MAX_INPUTS = 640 << 10
 MAC = os.environ.get('DSMACK_MAC_HOST')
-SELECTOR = 'agent-turns-edit-v1'
-# On the Mac, ~/MAC_DIR holds runner/ (DsmackRunner.app, enrollment/, runtime/ with the disk templates and gvproxy,
-# base/) and workload/ (workload.img and compose-manifest.json from mac.py workload, image sha256:d4fcf41e…); turns run in t/<id>.
-MAC_DIR = 'dsmack-agent-turns-20261121'
+# The request binds the latest block of the chain holding the registries, so the attestation shows the turn ran after it.
+BASE_SEPOLIA_RPC = 'https://base-sepolia-rpc.publicnode.com'
+# A card's evidence block is the newest block both of the verifier's built-in RPCs have (RPCS in card-verifier/verify.mjs).
+RPCS = ('https://sepolia.base.org', 'https://base-sepolia.rpc.sentio.xyz')
+CHAIN = {'id': 84532, 'attest': '0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e', 'canary': '0x95afFDb230772F350dF71d1DF5597FCC69a690D3'}
+# On the Mac, each workload's dir holds runner/ (DsmackRunner.app, enrollment/, runtime/ with the disk templates and
+# gvproxy, base/) and workload/ (workload.img and compose-manifest.json from mac.py workload, image sha256:d4fcf41e…);
+# turns run in t/<id>. Keyed by the request's runs for a question (mac.py workload --question-runs N), None for an edit,
+# 'browser' for a 3-run browser question (mac.py workload --question-runs 3 --browser --wg-endpoint 146.70.202.18:51820,
+# agent image sha256:77211b38…, browser image sha256:dfd217d6…),
+# 'record' for a record turn (--record --browser, same endpoint) and 'view' for a 3-run view (--question-runs 3), both
+# on agent image sha256:5753555b…, whose find.py checks staged line ranges; the record's browser image is
+# sha256:74bbde3c…, whose bridge seals each page's lines.json and salts.json. The record and view workloads before line
+# ranges (agent image sha256:ada98efe…, browser sha256:e68aaf48…) stay for the cards made on them. The view is on agent
+# image sha256:9b4378dc…, whose find.py also admits a citation of text.txt at a line inside a staged range; the first
+# line-range view workload (agent image sha256:5753555b…) stays as 'view-lines-1218'. The view is now on agent image
+# sha256:a762066d… (find.py at 1e5ba8c: 16-byte salts, fixed settings); the one before it (9b4378dc…) stays as 'view-lines-1219'.
+# 'codex' (mac.py workload --agent codex) is on sha256:3806b3ea…, the image with codex-cli.
+WORKLOADS = {None: ('dsmack-agent-edit-20261219', 'bad6379a1c9769bf23033d1db4bbbb02c8312f1a9b471e99789909578e7fb568',
+                    'c29286a387d3a568f5c4d0475a323bf50ba91392b33d2c7c0257faca0a285841'),
+             3: ('dsmack-agent-question-20261218', 'a503c76072427c05cc7ba601d818ecef1e4dac4c5640029bd43140b4a177b1df',
+                 'c5821010669495c84fb269891098a55d771ac9036ae4404ad89be6bd30b9468b'),
+             'browser': ('dsmack-agent-browser-proton-20261218', '9bb8e2c572c612cc7ef2a19a3e732d31d91f2c41bf23b0dc0e1ac3e7772c79d0',
+                         '5c3ee236e459067199246d4344c7ae3346376d8713f3cb7c7acebde73e57701a'),
+             'record': ('dsmack-agent-record-lines-20261218', '5fa402db049230e035871a5e1ae4d6c10fd5896778bfcbf211dc30bef195fb6f',
+                        'eac96346a4f78d20b5084a2e8ad574bd8a57c6bb98fb7eff3e8621058829fe3d'),
+             'view': ('dsmack-agent-view-salt-20261219', 'd9028a093072ecc4e010172d36104ff0d01e42a578fe83426e2e16ff204e01f8',
+                      '8dff3927d8f62b2a071ec2f05c8c0f74057a3c3695d7ea4fdb819045ecd16b22'),
+             'view-lines-1219': ('dsmack-agent-view-lines-20261219', '24f776cd6882f4310f4f335bbc0ca0c288378a4a6945c9c0d0cbaf420ed74db8',
+                                 '38f7f7c6b73d06d37fa67023e15bb5cb40dd23eccde652a63a2f8e1b1aa05e4c'),
+             'view-lines-1218': ('dsmack-agent-view-lines-20261218', 'ab8e877f0124ea1edb3048c358820fb39106b4c4eb6bfed6e0955b3c5efc3f4d',
+                                 '9ed5a75a85c529d2318884efe928dcfee11e4c878c9c40b77fe88643d876fc27'),
+             'record-whole': ('dsmack-agent-record-20261218', 'da002885d458ed1616ea7d3ac18b191fc6c7839531e35601ccd058fed1a41428',
+                        '3d433c8b67ef58b11972f340d406bd4a51567825adb031aa9e63e58e5a833944'),
+             'view-whole': ('dsmack-agent-view-20261218', '5a020919d72364cb9cfe55ec84a5eb935cad9961bd5eb8fb3f0a336a4a3ff26c',
+                      '31cdad7397860b475ad33a8eec818afffae81f2fb818766ff14e068fe211d55c'),
+             'codex': ('dsmack-agent-turns-codex-20261219-models', '5ae51949a859eab18c26897544ce7b1ff181e88a9ff3b074d769f2a2ea12c524',
+                       'da66771dad96e2b1091d0670221deb6fd9536e7b1546c50ba7a4873e291cd4ed')}
 CDHASH = '0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f'
 OS_IMAGE = '8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030'
-MANIFEST = 'cd747238c3cfadbf9da00cce304c219f40d87fcacb80c6d49a2ca8e34104dcd4'
-WORKLOAD = '414aad9924caf6191623abd57fa23a423f8f36a66320064a01bc4158e4f5642b'
-# The one-year inference-only token from `claude setup-token`, mode 0600.
-CREDENTIAL = '.dsmack/private-inputs/claude-oauth-token'
+# Each agent's workload selector and credential on the Mac: the one-year inference-only token from `claude setup-token`,
+# or the auth.json of a ChatGPT login kept for turns only (`CODEX_HOME=~/.dsmack/codex codex login --device-auth`),
+# each mode 0600. The Codex workload (WORKLOADS['codex']) asks a question CODEX_RUNS times.
+AGENTS = {'claude': ('agent-turns-edit-v1', '.dsmack/private-inputs/claude-oauth-token'),
+          'codex': ('agent-turns-codex-v1', '.dsmack/codex/auth.json')}
+CODEX_RUNS = 3
+# A browser turn's tab, sent with teleport.py --emit, and the Mac's WireGuard profile for the browser's Proton egress.
+TAB = '.dsmack/private-inputs/tab-{}.json'
+WG_PROFILE = '.config/egress/wg-tab-teleport-mini.conf'
+# The age key a record turn encrypts its recording to (age-keygen -o, mode 0600), on this machine only.
+RECORDING_KEY = Path.home()/'.config/dsmack/recording.key'
 # The Mac's compute pools pause while a runner VM runs whose session.json they cannot see under a run-* dir of
 # their --coexist-pool dirs; Layover's run-mini.sh links its guests into the same two state dirs.
 POOLS = ('ds', 'dl')
@@ -48,21 +99,33 @@ HELPERS = {'export_subscription.py': TURNS.parent/'pilot-client/workload/export_
 
 # On the Mac: write the private disk, then one hvf-v3 launch of the workload with it.
 MAC_RUN = r'''set -euo pipefail
-D=$HOME/$1; T=$D/t/$2; R=$D/runner; N=run-agent-turn-$2
+D=$HOME/$1; T=$D/t/$2; R=$D/runner; N=run-agent-turn-$2; P=$4; K=
+# $3 the credential, $5 the workload selector; a browser turn: $6 the tab, $7 the WireGuard profile.
+# stdout carries only the evidence tar. When this script exits, whatever the outcome, it stops its runner if still up
+# and waits for it to exit, sends the evidence there is, and deletes the run dir (the private input disk with the
+# credential and the tab, ~9 GiB of VM disks), the pool links and, once past the checks below, the tab.
+exec 3>&1 1>&2
+trap 'set +e; pkill -f "hvf-v3 $T/out"; while pgrep -f "hvf-v3 $T/out" >/dev/null; do sleep 1; done
+[ ! -d "$T/out" ] || tar -czh --exclude "*.staged" --exclude scratch.img -C "$T" out stdout.txt stderr.txt session.json -C "$D" workload/compose-manifest.json runner/enrollment >&3
+rm -rf "$T" ${K:+"$K"}; for p in $P; do rm -f "$HOME/$p/$N"; done' EXIT
 [ "$(df -k "$D" | tail -1 | awk '{print $4}')" -gt 12582912 ] || { echo 'the Mac needs 12 GiB free' >&2; exit 3; }
 # Other runner VMs (the Layover guests, the pools) may run; refuse only another turn.
 ! pgrep -f "$D/t/.*/session.json" >/dev/null || { echo 'another agent turn is running on the Mac' >&2; exit 3; }
+[ -f "$HOME/$3" ] || { echo "no credential at ~/$3 (README.md)" >&2; exit 3; }
+[ -z "${6:-}" ] || [ -f "$HOME/$6" ] || { echo "no tab at ~/$6: send it with teleport.py --emit" >&2; exit 3; }
+K=${6:+$HOME/$6}
 cd "$T"
-python3 -I -B helpers/export_subscription.py --source "$HOME/$3" --emit-credential-stdout | \
-  python3 -I -B helpers/private_inputs.py $D/workload/compose-manifest.json inputs.img request.json tree.tar
+if [ "$5" = agent-turns-edit-v1 ]; then
+  python3 -I -B helpers/export_subscription.py --source "$HOME/$3" --emit-credential-stdout
+else
+  python3 -I -c 'import json,sys; sys.stdout.write(json.dumps(json.load(sys.stdin), separators=(",", ":")))' < "$HOME/$3"
+fi | python3 -I -B helpers/private_inputs.py $D/workload/compose-manifest.json inputs.img request.json tree.tar ${6:+"$HOME/$6" "$HOME/$7"}
 cp -c $D/workload/workload.img workload.img
-P=$4
 for p in $P; do ln -s "$T" "$HOME/$p/$N"; done
-trap 'for p in $P; do rm -f "$HOME/$p/$N"; done' EXIT
-python3 -I - "$D" "$T" <<'PY'
+python3 -I - "$D" "$T" "$5" <<'PY'
 import hashlib,json,secrets,subprocess,sys,time
 from pathlib import Path
-d,t=map(Path,sys.argv[1:3]);r=d/'runner';b=r/'base';rt=r/'runtime'
+d,t=map(Path,sys.argv[1:3]);sel=sys.argv[3];r=d/'runner';b=r/'base';rt=r/'runtime'
 canon=lambda v:json.dumps(v,sort_keys=True,separators=(',',':')).encode()
 def fsha(p):
  h=hashlib.sha256()
@@ -74,25 +137,25 @@ meta=json.loads((b/'metadata.json').read_bytes());osh=fsha(b/'sha256sum.txt');ar
 image={'schema':'dsmack-general-launcher/image-manifest/1','arch':'aarch64','description':'agent turns','image_id':osh,'cmdline':meta['cmdline'],
  'guest':{'console':'hvc0','scratch_device':'vdb','workload_device':'vdc','supervisor_markers':'DSMACK_RESULT_CLOSED_V1'},
  'kernel':desc(b/'Image'),'initrd':desc(b/'initramfs.cpio.gz'),'system_disk':dict(desc(b/'rootfs.squashfs.verity'),format='raw',verity_root_hash=args['dstack.rootfs_hash']),
- 'resource_profiles':{'mini-4096':{'mem_mib':4096,'vcpus':1,'basis':'agent turns:4096MiB/1vCPU'}},'provenance':{'profile_id':'agent-turns-edit-v1','os_image_hash':osh}}
+ 'resource_profiles':{'mini-4096':{'mem_mib':4096,'vcpus':1,'basis':'agent turns:4096MiB/1vCPU'}},'provenance':{'profile_id':sel,'os_image_hash':osh}}
 ir=canon(image);(t/'image-manifest.json').write_bytes(ir)
-(t/'policy.json').write_bytes(canon({'schema':'dsmack-general-launcher/admission-policy/1','policy_id':'agent-turns-4096-1-900','notes':'agent turns',
+(t/'policy.json').write_bytes(canon({'schema':'dsmack-general-launcher/admission-policy/1','policy_id':'agent-turns-4096-1-7200','notes':'agent turns',
  'admitted_images':[{'image_id':osh,'manifest_sha256':hashlib.sha256(ir).hexdigest(),'admitted_by':'local:agent-turns'}],
- 'resource_limits':{'max_mem_mib':4096,'max_vcpus':1,'max_runtime_seconds':900},'device_contract':{'system':'vda','scratch':'vdb','workload':'vdc'}}))
+ 'resource_limits':{'max_mem_mib':4096,'max_vcpus':1,'max_runtime_seconds':7200},'device_contract':{'system':'vda','scratch':'vdb','workload':'vdc'}}))
 (t/'admission.json').write_bytes(canon({'admission_version':1,'allowed_os_image_hashes':[osh]}))
 (t/'challenge.bin').write_bytes(secrets.token_bytes(32))
 tpl=lambda n:{n+'_template_path':str(rt/'base'/(n+'-template.ext4')),n+'_template_sha256':args['dstack.%s_template_sha256'%n],n+'_template_bytes':(rt/'base'/(n+'-template.ext4')).stat().st_size}
 (t/'session.json').write_bytes(canon({'schema':'dsmack-general-launcher/session/3','policy_path':str(t/'policy.json'),'image_manifest_path':str(t/'image-manifest.json'),
  'checksum_manifest_path':str(b/'sha256sum.txt'),'metadata_path':str(b/'metadata.json'),'admission_path':str(t/'admission.json'),
  'compose_manifest_path':str(d/'workload/compose-manifest.json'),'profile':'mini-4096','workload_disk_path':str(t/'workload.img'),
- 'workload_sha256':fsha(t/'workload.img'),'workload_id':'agent-turns-edit-v1','runtime_seconds':900,
+ 'workload_sha256':fsha(t/'workload.img'),'workload_id':sel,'runtime_seconds':7200,
  'private_input_path':str(t/'inputs.img'),'net_socket_path':str(t/'net.sock'),**tpl('scratch'),**tpl('result')}))
 net=subprocess.Popen([str(rt/'helper/gvproxy-darwin'),'-listen-qemu','unix://%s'%(t/'net.sock'),'-ssh-port','-1','-log-file',str(t/'gvproxy.log')])
 while not (t/'net.sock').exists():
  assert net.poll() is None,'gvproxy exited'
  time.sleep(0.1)
 try:subprocess.run(['/usr/bin/open','-n','-W','--stdout',str(t/'stdout.txt'),'--stderr',str(t/'stderr.txt'),str(r/'DsmackRunner.app'),
- '--args','hvf-v3',str(t/'out'),str(t/'session.json'),str(t/'challenge.bin'),str(r/'enrollment/keyId.txt')],check=True,timeout=1320)
+ '--args','hvf-v3',str(t/'out'),str(t/'session.json'),str(t/'challenge.bin'),str(r/'enrollment/keyId.txt')],check=True,timeout=7620)
 finally:net.terminate();net.wait()
 PY
 '''
@@ -119,13 +182,17 @@ c('enrollment present',lambda:None if all((r/'enrollment'/n).is_file() for n in 
 cmd=dict(x.split('=',1) for x in json.loads((r/'base/metadata.json').read_bytes())['cmdline'].split() if '=' in x)
 for n in ('scratch','result'):c('runtime %s template'%n,lambda:want(sha(r/'runtime/base'/(n+'-template.ext4')),cmd['dstack.%s_template_sha256'%n]))
 c('runtime gvproxy',lambda:None if os.access(r/'runtime/helper/gvproxy-darwin',os.X_OK) else 'missing')
-c('workload manifest is MANIFEST',lambda:want(sha(d/'workload/compose-manifest.json'),a['manifest']))
-c('workload disk is WORKLOAD',lambda:want(sha(d/'workload/workload.img'),a['workload']))
-def token():
+for w,m,i in a['workloads']:
+ c(w+' manifest',lambda:want(sha(h/w/'workload/compose-manifest.json'),m))
+ c(w+' disk',lambda:want(sha(h/w/'workload/workload.img'),i))
+def credential():
  s=os.lstat(h/a['credential'])
  if not stat.S_ISREG(s.st_mode) or stat.S_IMODE(s.st_mode)!=0o600:return 'not a 0600 regular file'
- return None if (h/a['credential']).read_bytes().startswith(b'sk-ant-oat01-') else 'not a setup token'
-c('setup token present',token)
+ raw=(h/a['credential']).read_bytes()
+ if a['agent']=='claude':return None if raw.startswith(b'sk-ant-oat01-') else 'not a setup token'
+ return None if set(json.loads(raw)['tokens'])>={'access_token','refresh_token','account_id'} else 'not a Codex ChatGPT login'
+c(a['agent']+' credential present',credential)
+c('WireGuard profile present',lambda:None if (h/a['wg']).is_file() else 'missing')
 c('pool dirs present',lambda:None if all((h/p).is_dir() for p in a['pools']) else 'missing')
 c('12 GiB free',lambda:None if shutil.disk_usage(d).free>12<<30 else '%d GiB'%(shutil.disk_usage(d).free>>30))
 c('no agent turn running',lambda:None if subprocess.run(['pgrep','-f',str(d/'t')+'/.*/session.json'],capture_output=True).returncode==1 else 'running')
@@ -137,8 +204,8 @@ def doctor(args):
     lines = [f'{"ok" if MAC else "FAIL"} env DSMACK_MAC_HOST',
              'ok debugfs' if Path('/sbin/debugfs').exists() else 'FAIL debugfs: /sbin/debugfs missing']
     if MAC:
-        params = {'dir': MAC_DIR, 'cdhash': CDHASH, 'os_image': OS_IMAGE, 'manifest': MANIFEST, 'workload': WORKLOAD,
-                  'credential': CREDENTIAL, 'pools': POOLS}
+        params = {'dir': WORKLOADS[None][0], 'cdhash': CDHASH, 'os_image': OS_IMAGE, 'workloads': list(WORKLOADS.values()),
+                  'agent': args.agent, 'credential': AGENTS[args.agent][1], 'wg': WG_PROFILE, 'pools': POOLS}
         p = subprocess.run(['ssh', MAC, 'python3 -I - ' + shlex.quote(json.dumps(params))], input=MAC_CHECKS, capture_output=True, text=True)
         lines += p.stdout.splitlines() or [f'FAIL {MAC} reachable: ssh exit {p.returncode}']
     print('\n'.join(lines))
@@ -162,65 +229,298 @@ def ssh(host, command, **kw):
     return subprocess.run(['ssh', host, command], check=True, **kw)
 
 
-def mac(request, inputs, out):
-    """Run the turn on the Mac. Returns the checked turn record."""
+def mac(request, tree, out, kind, tab=None):
+    """Run the turn on the Mac with WORKLOADS[kind] and the inputs tar `tree`, for a browser turn with the tab
+    TAB.format(tab), which the Mac deletes after the run. Returns the checked turn record."""
+    MAC_DIR, MANIFEST, _ = WORKLOADS[kind]
+    selector, credential = AGENTS['codex' if kind == 'codex' else 'claude']
     run_id = uuid.uuid4().hex[:12]
     t = f'{MAC_DIR}/t/{run_id}'
-    ssh(MAC, f'mkdir -m700 -p {t} && tar -x -C {t}', input=bundle(request, inputs))
-    try:
-        ssh(MAC, f'bash -s {MAC_DIR} {run_id} {CREDENTIAL} "{" ".join(POOLS)}"', input=MAC_RUN.encode())
-    finally:
-        # inputs.img holds the credential.
-        ssh(MAC, f'rm -f {t}/inputs.img {t}/workload.img')
-    try:
-        # The VM has exited once open -W returns; its staged disks and 4 GiB scratch stay behind.
-        pulled = ssh(MAC, f'tar -czh --exclude "*.staged" --exclude scratch.img -C {t} out stdout.txt stderr.txt session.json '
-                          f'-C ../.. workload/compose-manifest.json runner/enrollment', capture_output=True).stdout
-    finally:
-        ssh(MAC, f'rm -rf {t}')
-    with tarfile.open(fileobj=io.BytesIO(pulled)) as tar:
-        tar.extractall(out, filter='data')
+    ssh(MAC, f'mkdir -m700 -p {t} && tar -x -C {t}', input=bundle(request, tree))
+    browser = f' {TAB.format(tab)} {WG_PROFILE}' if tab else ''
+    p = subprocess.run(['ssh', MAC, f'bash -s {MAC_DIR} {run_id} {credential} "{" ".join(POOLS)}" {selector}{browser}'],
+                       input=MAC_RUN.encode(), stdout=subprocess.PIPE)
+    if p.stdout:
+        with tarfile.open(fileobj=io.BytesIO(p.stdout)) as tar:
+            tar.extractall(out, filter='data')
+    residue(t, run_id, out)
+    p.check_returncode()
     (out/'result').mkdir()
     subprocess.run(['/sbin/debugfs', '-R', f'rdump / {out/"result"}', str(out/'out/result.img')], check=True, capture_output=True)
     subprocess.run(['gzip', str(out/'out/result.img')], check=True)
-    shutil.copytree(out/'result'/SELECTOR/'outputs/artifacts', out/'artifacts')
+    outputs = out/'result'/selector/'outputs'
+    if not (outputs/'artifacts/attestation').exists():
+        streams = [outputs/'streams/stderr', *sorted(outputs.glob('artifacts/run-*-stderr'))]
+        sys.exit('the guest turn failed without an attestation; its stderr:\n' + '\n'.join(
+            f'--- {p.relative_to(outputs)}\n' + p.read_bytes()[-4000:].decode(errors='replace') for p in streams if p.exists()))
+    shutil.copytree(outputs/'artifacts', out/'artifacts')
     return turn.from_guest_attest((out/'artifacts/attestation').read_bytes(), request, out/'artifacts', out/'out',
                                   out/'runner/enrollment', CDHASH, OS_IMAGE, MANIFEST)
 
 
-def bundle(request, inputs):
-    """A tar of request.json, tree.tar (the snapshot as the turn's `tree` slot) and the helpers the Mac runs."""
-    tree = io.BytesIO()
-    with tarfile.open(fileobj=tree, mode='w', format=tarfile.USTAR_FORMAT) as tar:
-        for path in sorted(p for p in inputs.rglob('*') if p.is_file()):
-            tar.add(path, str(path.relative_to(inputs)))
+def residue(t, run_id, out):
+    """Check that the run left nothing on the Mac: no run dir, none of the paths the runner reports as possible residue
+    (its own report always reads deferred-unconfirmed), no pool links and no process of the run. Writes out/residue.json."""
+    err = out/'stderr.txt'
+    report = [json.loads(l) for l in err.read_text().splitlines() if 'dsmack-host-residue' in l] if err.exists() else []
+    paths = [t, *(x for r in report for x in r['possible_paths']), *(f'{pool}/run-agent-turn-{run_id}' for pool in POOLS)]
+    # The bracket keeps pgrep from matching this command's own shell.
+    ssh(MAC, ' && '.join(f'test ! -e {x} -a ! -L {x}' for x in map(shlex.quote, paths)) + f' && ! pgrep -f "[/]t/{run_id}/"')
+    (out/'residue.json').write_text(json.dumps({'schema': 'dsmack-agent-residue/1', 'checked_absent': paths,
+                                                'no_process': f'/t/{run_id}/', 'residue_free_confirmed': True}, indent=2))
+
+
+
+def tar(files, **kw):
     raw = io.BytesIO()
-    with tarfile.open(fileobj=raw, mode='w') as tar:
-        files = [('request.json', request), ('tree.tar', tree.getvalue())]
-        files += [('helpers/' + name, path.read_bytes()) for name, path in HELPERS.items()]
-        for name, body in files:
+    with tarfile.open(fileobj=raw, mode='w', **kw) as t:
+        for name, body in files.items():
             info = tarfile.TarInfo(name)
             info.size = len(body)
-            tar.addfile(info, io.BytesIO(body))
+            t.addfile(info, io.BytesIO(body))
     return raw.getvalue()
+
+
+def tree_of(inputs):
+    """The inputs directory as the turn's tree.tar."""
+    return tar({str(p.relative_to(inputs)): p.read_bytes() for p in sorted(inputs.rglob('*')) if p.is_file()}, format=tarfile.USTAR_FORMAT)
+
+
+def bundle(request, tree):
+    """A tar of request.json, tree.tar (the inputs, the turn's `tree`) and the helpers the Mac runs."""
+    return tar({'request.json': request, 'tree.tar': tree, **{'helpers/' + n: p.read_bytes() for n, p in HELPERS.items()}})
+
+
+@functools.cache
+def recording(record):
+    """C and the files of the recording of the record turn in `record`, decrypted in memory with RECORDING_KEY."""
+    c = json.loads((record/'artifacts/verdict').read_bytes())['recording']['C']
+    raw = subprocess.run(['age', '-d', '-i', str(RECORDING_KEY), str(record/'artifacts/recording-enc')], check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+        files = {m.name: t.extractfile(m).read() for m in t.getmembers()}
+    find.require(find.sha(find.canonical([[n, find.sha(b)] for n, b in files.items()])) == c, 'the decrypted recording is not the record turn\'s C')
+    return c, files
+
+
+# Card files that carry no page text (the attestation and launch evidence are binary, the manifest is the workload's),
+# and images, which leak_hits does not read.
+UNSCANNED = ('attestation', 'launch-assertion.cbor', 'launch-client-data.bin', 'compose-manifest.bin')
+IMAGES = ('.jpg', '.png')
+ESCAPES = {'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t'}
+
+
+def plain(text):
+    """text in NFC with each run of whitespace as one space."""
+    return ' '.join(unicodedata.normalize('NFC', text).split())
+
+
+def decodings(body):
+    """body as plain text, then with its JSON escapes (\\uXXXX in either case), HTML entities and %-escapes decoded,
+    and so on until decoding changes nothing."""
+    text, out = body.decode(errors='replace'), []
+    while plain(text) not in out:
+        out.append(plain(text))
+        text = urllib.parse.unquote(html.unescape(re.sub(r'\\(u[0-9a-fA-F]{4}|["\\/bfnrt])',
+                                    lambda m: chr(int(m[1][1:], 16)) if len(m[1]) == 5 else ESCAPES.get(m[1], m[1]), text)))
+    return out
+
+
+def leak_hits(card, files, staged):
+    """Each line of the recording `files` of 3 or more characters that is not in `staged` ({(page, line number)}) and
+    not the text of a staged line, and each page's URL (and, if it has a path, the URL without its scheme), found in a
+    text file of `card` ({name: bytes}) as it is or escaped (decodings). A line under 8 characters matches only between
+    non-word characters. Returns the hits as (card file, first offset in its decoded text, times, label), the number of
+    needles, and the card files not scanned: the binary evidence (UNSCANNED) and images."""
+    pages = {n.split('/')[0]: files[n].decode().split('\n') for n in files if n.endswith('/text.txt')}
+    shown = {plain(pages[page][n - 1]) for page, n in staged}
+    needles = {}
+    for page, lines in sorted(pages.items()):
+        for n, line in enumerate(lines, 1):
+            if len(plain(line)) >= 3 and (page, n) not in staged and plain(line) not in shown:
+                needles.setdefault(plain(line), f'{page}/text.txt line {n}')
+    for n in sorted(files):
+        if n.endswith('/page.json'):
+            u = urllib.parse.urlsplit(json.loads(files[n])['url'])
+            for url in [u.geturl()] + ([u.netloc + u.path + ('?' + u.query if u.query else '')] if u.path.strip('/') or u.query else []):
+                needles.setdefault(plain(url), f'{n.split("/")[0]}/page.json url')
+    skipped = sorted(n for n in card if n.split('/')[-1] in UNSCANNED or n.endswith(IMAGES))
+    hits = []
+    for name, body in card.items():
+        if name in skipped:
+            continue
+        forms = decodings(body)
+        for text, label in needles.items():
+            pattern = re.compile(re.escape(text) if len(text) >= 8 else rf'(?<!\w){re.escape(text)}(?!\w)')
+            found = max(([m.start() for m in pattern.finditer(f)] for f in forms), key=len)
+            if found:
+                hits.append((name, found[0], len(found), label))
+    return hits, len(needles), skipped
+
+
+def staged_lines(patterns, files):
+    """{(page, line number)} of the line ranges NNN/text.txt:A-B among `patterns`, and every line of a page text of the
+    recording `files` that a pattern stages whole."""
+    ranges = [re.fullmatch(r'(\d+)/text\.txt:(\d+)-(\d+)', s) for s in patterns]
+    whole = [n for n in files if n.endswith('/text.txt') and any(fnmatch(n, p) for p in patterns)]
+    return ({(m[1], n) for m in ranges if m for n in range(int(m[2]), int(m[3]) + 1)}
+            | {(n.split('/')[0], i) for n in whole for i in range(1, files[n].count(b'\n') + 2)})
+
+
+def leak_report(card, record):
+    """Search every file of a view's card ({name: bytes}) for each line of the recording of the record turn in `record`
+    that the view did not stage and for each page's URL (leak_hits). Prints the card file, offset and page line of each
+    hit, never its text, and the files not scanned; returns the number of hits."""
+    c, files = recording(record)
+    find.require(json.loads(card['request.json'])['recording']['C'] == c, 'the card is not a view of this recording')
+    hits, needles, skipped = leak_hits(card, files, staged_lines(json.loads(card['verdict'])['staged'], files))
+    for name, offset, times, label in hits:
+        print(f'{name} offset {offset} ({times} times): {label}')
+    for name in skipped:
+        print(f'{name}: not scanned ({"an image" if name.endswith(IMAGES) else "binary evidence"})')
+    print(f'leak: {len(hits)} hits of {needles} unstaged lines and URLs in {len(card) - len(skipped)} card files', file=sys.stderr)
+    return len(hits)
+
+
+def leak(args):
+    """leak_report on a view's card, a directory or bundle; exits 1 on a hit."""
+    if args.card.is_file():
+        with tarfile.open(args.card) as t:
+            card = {m.name: t.extractfile(m).read() for m in t.getmembers() if m.isfile()}
+    else:
+        card = {str(p.relative_to(args.card)): p.read_bytes() for p in sorted(args.card.rglob('*')) if p.is_file()}
+    sys.exit(leak_report(card, args.against.resolve()) > 0)
+
+
+def view_tree(record, patterns):
+    """A view's inputs, in memory only: `index`, the recording's [[path, sha256], ...], `files/`, the files of it matching
+    patterns (all if none; never a salts.json), and for each pattern NNN/text.txt:A-B, `lines/NNN/lines.json` and
+    `lines/NNN/text.txt:A-B`, the lines A to B (1-based) with their salts. The recording is the record turn's
+    recording-enc decrypted with RECORDING_KEY and must hash to the C its verdict gives. Returns the tree as
+    {path: bytes}, its tree_digest and the request's `recording`."""
+    c, files = recording(record)
+    index = [[n, find.sha(b)] for n, b in files.items()]
+    ranges = [m.groups() for m in map(re.compile(r'(\d+)/text\.txt:(\d+)-(\d+)').fullmatch, patterns) if m]
+    globs = [p for p in patterns if not re.fullmatch(r'\d+/text\.txt:\d+-\d+', p)]
+    tree = {'index': find.canonical(index)} | {'files/' + n: b for n, b in files.items() if not n.endswith('salts.json')
+                                               and (not patterns or any(fnmatch(n, p) for p in globs))}
+    for page, a, b in ranges:
+        a, b, lines = int(a), int(b), files[f'{page}/text.txt'].split(b'\n')
+        find.require(1 <= a <= b <= len(lines), f'{page}/text.txt has {len(lines)} lines')
+        tree[f'lines/{page}/lines.json'] = files[f'{page}/lines.json']
+        tree[f'lines/{page}/text.txt:{a}-{b}'] = find.canonical({'lines': [l.decode() for l in lines[a - 1:b]],
+                                                                 'salts': json.loads(files[f'{page}/salts.json'])[a - 1:b]})
+    find.require(len(tree) > 1, 'no recording file matches --stage')
+    rows = sorted(([n, find.sha(b)] for n, b in tree.items()), key=lambda r: PurePosixPath(r[0]).parts)
+    return tree, find.sha(find.canonical(rows)), {'C': c, 'record_attestation': find.file_sha(record/'artifacts/attestation')}
+
+
+# sepolia.base.org refuses urllib's default User-Agent.
+def rpc(url, method, params):
+    body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}).encode()
+    return json.load(urllib.request.urlopen(urllib.request.Request(url, body, {'content-type': 'application/json', 'user-agent': 'dsmack-agent'}), timeout=30))['result']
+
+
+def latest_block():
+    block = rpc(BASE_SEPOLIA_RPC, 'eth_getBlockByNumber', ['latest', False])
+    return {'number': int(block['number'], 16), 'hash': block['hash']}
+
+
+def evidence_block():
+    n = min(int(rpc(u, 'eth_blockNumber', []), 16) for u in RPCS)
+    hashes = {rpc(u, 'eth_getBlockByNumber', [hex(n), False])['hash'] for u in RPCS}
+    find.require(len(hashes) == 1, f'the RPCs disagree on block {n}')
+    return {'number': n, 'hash': hashes.pop()}
+
+
+def card_files(out, source):
+    """The card of the turn in OUT (card-verifier/README.md), as {name: bytes}. A view's holds its record's card in
+    record/, from OUT/record, which run --view links to the record's OUT."""
+    manifest = find.file_sha(out/'out/compose-manifest.bin')
+    find.require(manifest in [m for _, m, _ in WORKLOADS.values()], f'manifest {manifest} is none of WORKLOADS')
+    card = {'card': 'dsmack.agent-check/2', 'source': source, 'pins': {'runner_cdhash': CDHASH, 'os_image': OS_IMAGE, 'manifest': manifest},
+            'chain': CHAIN, 'evidence_block': evidence_block()}
+    inputs = sorted(p for p in (out/'inputs').rglob('*') if p.is_file()) if (out/'inputs').exists() else []
+    files = {'card.json': json.dumps(card, indent=2).encode() + b'\n', 'request.json': (out/'request.json').read_bytes(),
+             # report_data binds the transcripts and the dashcam head, not run-N-verdict or run-N-stderr, which stay out.
+             **{n: (out/'artifacts'/n).read_bytes() for n in ['verdict', 'attestation'] + sorted(p.name for p in (out/'artifacts').glob('run-*-transcript'))
+                + [n for n in ('dashcam-chain', 'dashcam-head') if (out/'artifacts'/n).exists()]},
+             **{n: (out/'out'/n).read_bytes() for n in ('compose-manifest.bin', 'launch-client-data.bin', 'launch-assertion.cbor')},
+             'inputs.txt': ''.join(f'inputs/{p.relative_to(out/"inputs")}\n' for p in inputs).encode(),
+             **{f'inputs/{p.relative_to(out/"inputs")}': p.read_bytes() for p in inputs}}
+    recording = json.loads(files['request.json']).get('recording')
+    if recording:
+        find.require(find.file_sha(out/'record/artifacts/attestation') == recording['record_attestation'], 'OUT/record is not the record this view names')
+        files |= {'record/' + n: b for n, b in card_files(out/'record', source).items()}
+    return files
+
+
+def card(args):
+    """Write OUT/card/, and with --tar the bundle OUT/card.tar that the verifier page opens. For a view, then run
+    leak_report on the bundle's files against OUT/record; returns its number of hits."""
+    out = args.out.resolve()
+    files = card_files(out, {k: v for k, v in (('made_by', args.made_by), ('note', args.note)) if v})
+    if (out/'card').exists():
+        shutil.rmtree(out/'card')
+    for name, body in files.items():
+        (out/'card'/name).parent.mkdir(parents=True, exist_ok=True)
+        (out/'card'/name).write_bytes(body)
+    files |= {'BUNDLE_FORMAT': b'dsmack.card-bundle/1\n'}
+    if args.tar:
+        (out/'card.tar').write_bytes(tar(files, format=tarfile.USTAR_FORMAT))
+    print(out/'card', file=sys.stderr)
+    return leak_report(files, out/'record') if 'recording' in json.loads(files['request.json']) else 0
 
 
 def run(args):
     find.require(MAC, 'set DSMACK_MAC_HOST (README.md, Dispatch to the Mac)')
-    repo, out = args.repo.resolve(), args.out.resolve()
+    args.runs = args.runs or (CODEX_RUNS if args.agent == 'codex' else 1)
+    find.require([args.repo, args.tab_secret, args.record, args.view].count(None) == 3, 'give one of --repo, --tab-secret, --record, --view')
+    find.require(not (args.tab_secret or args.view) or (args.answers and args.runs == 3), 'a browser question or a view is a 3-run question')
+    find.require(not args.record or not args.answers, 'a record turn asks no question')
+    out = args.out.resolve()
     out.mkdir(parents=True)
-    (out/'inputs').mkdir()
-    agent = {'cli_version': CLI_VERSION, 'cli_sha256': CLI_SHA256,
-             'model': args.model, 'tools': args.tools.split(','), 'max_turns': args.max_turns,
-             'wall_seconds': args.wall_seconds, 'settings': {'disableAllHooks': True}}
+    if args.agent == 'codex':
+        find.require(args.repo and args.answers and args.runs == CODEX_RUNS, f'a Codex turn is a {CODEX_RUNS}-run question about --repo')
+        agent = {'cli': 'codex', 'cli_version': CODEX_VERSION, 'cli_sha256': CODEX_SHA256, 'model': args.model or 'gpt-6.2-sol',
+                 'sandbox': 'danger-full-access', 'wall_seconds': args.wall_seconds, 'settings': {'web_search': 'disabled'},
+                 'count_reroutes': args.count_reroutes}
+    else:
+        agent = {'cli_version': CLI_VERSION, 'cli_sha256': CLI_SHA256,
+                 'model': args.model or 'claude-opus-4-8', 'tools': args.tools.split(','), 'max_turns': args.max_turns,
+                 'wall_seconds': args.wall_seconds, 'settings': {'disableAllHooks': True}}
+    question = {'answers': args.answers.split(','), 'runs': args.runs, 'aggregate': args.aggregate} if args.answers else {}
+    if args.view:
+        staged, digest, question['recording'] = view_tree(args.view.resolve(), args.stage.split(',') if args.stage else [])
+        tree, kind = tar(staged, format=tarfile.USTAR_FORMAT), 'view'
+        (out/'record').symlink_to(args.view.resolve())
+        # What the view saw, but the index, goes in its card.
+        for name, body in staged.items():
+            if name != 'index':
+                (out/'inputs'/name).parent.mkdir(parents=True, exist_ok=True)
+                (out/'inputs'/name).write_bytes(body)
+    elif args.repo:
+        (out/'inputs').mkdir()
+        digest = snapshot(args.repo.resolve(), out/'inputs')
+        tree, kind = tree_of(out/'inputs'), 'codex' if args.agent == 'codex' else args.runs if args.answers else None
+    else:
+        tree, digest, question['tab'], kind = tar({}, format=tarfile.USTAR_FORMAT), find.sha(b'[]'), True, 'record' if args.record else 'browser'
+        if args.record:
+            recipient = subprocess.run(['age-keygen', '-y', str(RECORDING_KEY)], check=True, capture_output=True, text=True).stdout.strip()
+            question['record'] = {'recipient': recipient}
     request = turn.canonical({'schema': 'dsmack-agent-turn/1', 'agent': agent, 'prompt': args.prompt,
-                              'inputs_sha256': snapshot(repo, out/'inputs'), 'state_in': None})
+                              'inputs_sha256': digest, 'state_in': None, 'bound_block': latest_block(), **question})
     (out/'request.json').write_bytes(request)
     print('out:', out, file=sys.stderr)
-    record = mac(request, out/'inputs', out)
+    record = mac(request, tree, out, kind, args.tab_secret or args.record)
     (out/'turn.json').write_text(json.dumps(record, indent=2))
+    if args.record:
+        verdict = json.loads((out/'artifacts/verdict').read_bytes())
+        find.require(find.file_sha(out/'artifacts/recording-enc') == verdict['recording']['sha256'], 'recording-enc is not the verdict\'s')
+    if args.answers or args.record:
+        card(args)
+        return print((out/'artifacts'/'verdict').read_text())
     patch = out/'artifacts'/'patch'
-    subprocess.run(['git', '-C', str(repo), 'apply', '--check', str(patch)], check=True)
+    subprocess.run(['git', '-C', str(args.repo), 'apply', '--check', str(patch)], check=True)
     print(patch)
 
 
@@ -228,15 +528,50 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True)
     p = sub.add_parser('run', help='dispatch one coding turn to the Mac')
-    p.add_argument('--repo', type=Path, required=True, help='git checkout; its working tree is the input')
+    p.add_argument('--repo', type=Path, help='git checkout; its working tree is the input')
+    p.add_argument('--tab-secret', metavar='NAME', help='instead of --repo: a browser question about the tab on the Mac at ~/'
+                   + TAB.format('NAME') + ' (teleport.py --emit), which reaches only the guest\'s browser and is deleted '
+                   'after the run; give --tools Read,Bash(tt:*)')
+    p.add_argument('--record', metavar='NAME', help='instead of --repo: record pages of the tab NAME (as --tab-secret) '
+                   'into a recording encrypted to ' + str(RECORDING_KEY) + '; --prompt says which pages; give --tools \'Bash(tt:*)\'')
+    p.add_argument('--view', type=Path, metavar='RECORD_OUT', help='instead of --repo: a 3-run question about the recording of '
+                   'the record turn in RECORD_OUT, decrypted here and staged on the Mac for the one run; give --tools Read,Grep,Glob')
+    p.add_argument('--stage', help='with --view: comma-separated globs of the recording files the view sees whole (default '
+                   'all), such as \'*/text.txt\', and line ranges of a page\'s text, such as \'002/text.txt:14-22\'; the '
+                   'verdict names them, and the card holds them')
     p.add_argument('--prompt', required=True)
     p.add_argument('--out', type=Path, required=True, help='new local directory for the request and artifacts')
     p.add_argument('--tools', default='Read,Grep,Glob,Edit,Write')
-    p.add_argument('--model', default='claude-opus-4-8')
-    p.add_argument('--max-turns', type=int, default=30)
-    p.add_argument('--wall-seconds', type=int, default=480)
+    p.add_argument('--agent', choices=AGENTS, default='claude')
+    p.add_argument('--model', help='default claude-opus-4-8, or gpt-6.2-sol with --agent codex')
+    p.add_argument('--max-turns', type=int, default=200)
+    p.add_argument('--wall-seconds', type=int, default=2000)
+    p.add_argument('--answers', help='comma-separated answer enum; makes a read-only question turn instead of an edit')
+    p.add_argument('--runs', type=int, help=f'default 1, or {CODEX_RUNS} with --agent codex')
+    p.add_argument('--aggregate', default='unanimous', choices=['unanimous', 'majority'])
+    p.add_argument('--made-by', help='a link the card names as the origin of what the agent read (card.json source; not checked)')
+    p.add_argument('--note', help='the card maker\'s note on it (card.json source; not checked)')
+    p.add_argument('--tar', action='store_true', help='also write the card bundle OUT/card.tar')
+    p.add_argument('--count-reroutes', action='store_true',
+                   help='with --agent codex: count reroutes and served-model mismatches in the verdict instead of failing the run')
     p.set_defaults(func=run)
-    sub.add_parser('doctor', help='check the Mac for run without launching').set_defaults(func=doctor)
+    p = sub.add_parser('card', help='write OUT/card/, the verifier\'s card of a question, record or view turn')
+    p.add_argument('out', type=Path, metavar='OUT')
+    p.add_argument('--made-by', help='a link the card names as the origin of what the agent read (not checked)')
+    p.add_argument('--note', help='the card maker\'s note on it (not checked)')
+    p.add_argument('--tar', action='store_true', help='also write the card bundle OUT/card.tar')
+    p.set_defaults(func=lambda a: sys.exit(card(a) > 0))
+    p = sub.add_parser('leak', help='search a view\'s card for recorded page lines and URLs it did not stage')
+    p.add_argument('card', type=Path, metavar='CARD', help='a card directory or bundle')
+    p.add_argument('--against', type=Path, required=True, metavar='RECORD_OUT', help='the record turn\'s OUT')
+    p.set_defaults(func=leak)
+    p = sub.add_parser('studio', help='serve on 127.0.0.1 a page for making views of the recordings under DIR')
+    p.add_argument('dir', type=Path, metavar='DIR', help='the directory holding record turns\' OUT dirs; views are written there')
+    p.add_argument('--port', type=int, default=0)
+    p.set_defaults(func=lambda a: studio.serve(a.dir.resolve(), a.port, recording, view_tree, leak_hits, staged_lines))
+    p = sub.add_parser('doctor', help='check the Mac for run without launching')
+    p.add_argument('--agent', choices=AGENTS, default='claude', help='whose credential to check')
+    p.set_defaults(func=doctor)
     args = parser.parse_args()
     args.func(args)
 

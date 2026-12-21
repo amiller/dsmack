@@ -1,0 +1,78 @@
+{
+ "cookies": [
+  {
+   "domain": "localhost",
+   "hostOnly": true,
+   "httpOnly": false,
+   "name": "deep",
+   "path": "/app",
+   "sameSite": "unspecified",
+   "secure": true,
+   "session": true,
+   "storeId": "0",
+   "value": "pathed"
+  },
+  {
+   "domain": "localhost",
+   "hostOnly": true,
+   "httpOnly": true,
+   "name": "sid",
+   "path": "/",
+   "sameSite": "strict",
+   "secure": false,
+   "session": true,
+   "storeId": "0",
+   "value": "strict-http"
+  },
+  {
+   "domain": "localhost",
+   "hostOnly": true,
+   "httpOnly": false,
+   "name": "s2",
+   "path": "/",
+   "sameSite": "lax",
+   "secure": false,
+   "session": true,
+   "storeId": "0",
+   "value": "lax-session"
+  },
+  {
+   "domain": "localhost",
+   "expirationDate": 4102444800,
+   "hostOnly": true,
+   "httpOnly": false,
+   "name": "pref",
+   "path": "/",
+   "sameSite": "unspecified",
+   "secure": false,
+   "session": false,
+   "storeId": "0",
+   "value": "persist"
+  }
+ ],
+ "origin": "http://localhost:8000",
+ "storage": {
+  "local": {
+   "token": "ls-tok"
+  },
+  "session": {
+   "tab": "ss-tab"
+  }
+ },
+ "traits": {
+  "devicePixelRatio": 1,
+  "hardwareConcurrency": 12,
+  "languages": [
+   "en-US",
+   "en"
+  ],
+  "platform": "Linux x86_64",
+  "screen": [
+   1440,
+   900
+  ],
+  "timeZone": "UTC",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+ },
+ "url": "http://localhost:8000/"
+}

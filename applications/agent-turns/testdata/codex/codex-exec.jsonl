@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a28c2e-a749-77f1-bae5-c4215e72611e"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"{\"answer\": \"yes\", \"rationale\": \"f returns 1 on line 2\", \"citations\": [{\"path\": \"src/a.py\", \"line\": 2}]}"}}
+{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":1,"reasoning_output_tokens":0}}

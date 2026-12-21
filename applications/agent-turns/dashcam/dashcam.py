@@ -87,6 +87,51 @@ def cast(log):
             yield [t, 'm', ' '.join([e['kind']] + [str(e['meta'][k]) for k in ('method', 'path', 'status') if k in e['meta']])]
 
 
+def header(headers, *names):
+    return next((v for k, v in headers.items() if k.lower() in names), None)
+
+
+NAMED_HEADERS = ('openai-model', 'x-openai-model', 'content-type')
+
+
+def named(headers):
+    return {k: v for k, v in headers.items() if k.lower() in NAMED_HEADERS}
+
+
+def model_fields(path, kind, body, headers):
+    """What model_calls reads of a call, and nothing else: no account headers, prompts, output or usage.
+
+    A Responses request keeps its model; a response keeps the named headers and, of each stream event that carries a
+    response, its type, response.model and response.headers' named headers. Other paths keep nothing."""
+    if not path.endswith('/responses'):
+        return b'', {}
+    if kind == 'request':
+        return json.dumps({'model': json.loads(body)['model']}).encode(), {}
+    events = [json.loads(line[6:]) for line in body.decode().splitlines() if line.startswith('data: ')]
+    kept = [{'type': e['type'], 'response': {'model': e['response'].get('model'), 'headers': named(e['response'].get('headers', {}))}}
+            for e in events if 'response' in e]
+    return ''.join('data: %s\n\n' % json.dumps(e) for e in kept).encode(), named(headers)
+
+
+def model_calls(log):
+    """Each Responses call through the sentinel: the model requested and each model the provider reported."""
+    requests = {}
+    for e in log:
+        if e['src'] != 'sentinel' or not e['meta'].get('path', '').endswith('/responses'):
+            continue
+        if e['kind'] == 'request':
+            requests.setdefault(e['meta']['path'], []).append(json.loads(base64.b64decode(e['data']))['model'])
+            continue
+        events = [json.loads(line[6:]) for line in base64.b64decode(e['data']).decode().splitlines()
+                  if line.startswith('data: ')]
+        terminal = [v['response'] for v in events if v['type'] in ('response.completed', 'response.incomplete', 'response.failed')]
+        yield {'requested_model': requests[e['meta']['path']].pop(0), 'status': e['meta']['status'],
+               'openai_model': header(e['meta']['headers'], 'openai-model', 'x-openai-model'),
+               'event_openai_model': sorted({m for v in events for m in [header(v.get('response', {}).get('headers', {}),
+                                             'openai-model', 'x-openai-model')] if m}),
+               'response_model': terminal[0].get('model') if terminal else None}
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='command', required=True)
@@ -99,6 +144,8 @@ def main():
     c.add_argument('--output', required=True)
     r = sub.add_parser('cast')
     r.add_argument('chain')
+    m = sub.add_parser('models')
+    m.add_argument('chain')
     p = sub.add_parser('play')
     p.add_argument('chain')
     p.add_argument('--speed', type=float, default=1.0)
@@ -114,6 +161,9 @@ def main():
     elif args.command == 'cast':
         for event in cast(entries(args.chain)):
             print(json.dumps(event))
+    elif args.command == 'models':
+        for call in model_calls(entries(args.chain)):
+            print(json.dumps(call, sort_keys=True))
     else:
         clock = None
         for e in entries(args.chain):

@@ -1,0 +1,1 @@
+{"answer":null,"num_turns":5,"observed_models":["claude-opus-4-8"],"recording":{"C":"cb78beebe38323206d4b9d6abc5e95b02bf605bc8e3434de720bfaaab485028c","sha256":"7fe36ad8f9af5d594c1607771d07dc0a25e0e845532b8f07b7bb30a32be91870","snapshots":[{"origin":"http://localhost:8000","time":"2026-12-19T02:15:04Z"},{"origin":"https://ipinfo.io","time":"2026-12-19T02:15:08Z"}]}}

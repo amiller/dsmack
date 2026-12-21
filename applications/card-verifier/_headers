@@ -1,0 +1,16 @@
+/verify.mjs
+  Access-Control-Allow-Origin: *
+/attest.mjs
+  Access-Control-Allow-Origin: *
+/bundle.mjs
+  Access-Control-Allow-Origin: *
+/embed.mjs
+  Access-Control-Allow-Origin: *
+/c/*
+  Access-Control-Allow-Origin: *
+/llms.txt
+  Access-Control-Allow-Origin: *
+/cards/*
+  Access-Control-Allow-Origin: *
+/*
+  Content-Security-Policy: frame-ancestors 'none'

@@ -5,6 +5,7 @@ dsmack_gc.py gc [--dry-run]       among ~/dsmack-* releases (a source checkout o
                                   process or ~/.dsmack/gc-pins, plus the newest other release as rollback; preserve the
                                   rest's small files under ~/.dsmack/gc-keep and delete them; reap every pool root
 dsmack_gc.py reap ROOT            retire the disks of stopped generations' runs under one pool root
+dsmack_gc.py strays [--dry-run]   delete the disks of stopped runner runs anywhere else under ~ (gc does this too)
 dsmack_gc.py store PATH...        put big files into the content-addressed store and leave APFS clones in their place
 dsmack_gc.py source COMMIT DEST   check COMMIT out at DEST as a worktree of the one shared bare repository
 """
@@ -18,7 +19,7 @@ RELEASES='dsmack-*'
 DISKS=('scratch.img','workload.img','inputs.img','*.staged','.*.partial')
 REGENERABLE={'.git','source','node_modules','venv','.venv','__pycache__','.build','swift-build','DerivedData','oci','blobs','build','checkouts'}
 IMAGE_SUFFIXES={'.img','.ext4','.raw','.verity','.staged','.partial','.pack','.a','.o','.dylib','.tar','.tgz','.zst','.squashfs'}
-SMALL=50<<20;BIG=16<<20;YOUNG=600
+SMALL=50<<20;BIG=16<<20;YOUNG=600;STRAY_AGE=3*3600
 
 
 def clone(src,dst):
@@ -154,6 +155,23 @@ def reap(root,dry_run=False):
     return freed
 
 
+def strays(home,skip,dry_run=False):
+    """Delete the disks of runner runs (a dir whose out/ holds scratch.img or *.staged) outside the pool roots in skip
+    that no process names and nothing touched for STRAY_AGE; result.img, logs and evidence stay."""
+    freed=0
+    for dp,dns,fns in os.walk(home):
+        dns[:]=[d for d in dns if not d.startswith('.') and d not in REGENERABLE and Path(dp,d) not in skip and Path(dp,d)!=home/'Library']
+        if Path(dp).name!='out' or not any(f=='scratch.img' or f.endswith('.staged') for f in fns):continue
+        run=Path(dp).parent
+        found=[f for d in (run,Path(dp)) for pattern in DISKS for f in d.glob(pattern) if f.is_file() and not f.is_symlink()]
+        if time.time()-max(p.stat().st_mtime for p in [run,Path(dp),*found])<STRAY_AGE or str(run) in processes():continue
+        size=sum(f.stat().st_blocks*512 for f in found);freed+=size
+        log(dict(event='would_reap_stray' if dry_run else 'reaped_stray',run=str(run),bytes=size))
+        if not dry_run:
+            for f in found:f.unlink()
+    return freed
+
+
 def store(paths):
     """Replace each big file with an APFS clone of its content-addressed copy."""
     (STORE/'sha256').mkdir(parents=True,exist_ok=True)
@@ -210,6 +228,7 @@ def collect(dry_run,home):
     if BARE.exists() and not dry_run:subprocess.run(['git','--git-dir',str(BARE),'worktree','prune'],check=True)
     store_gc(sorted(live)+rollback,dry_run)
     for root,_ in jobs:reap(root,dry_run)
+    strays(home,{root for root,_ in jobs},dry_run)
 
 
 def main():
@@ -217,6 +236,7 @@ def main():
     sub=parser.add_subparsers(dest='action',required=True)
     sub.add_parser('gc').add_argument('--dry-run',action='store_true')
     r=sub.add_parser('reap');r.add_argument('root',type=Path);r.add_argument('--dry-run',action='store_true')
+    sub.add_parser('strays').add_argument('--dry-run',action='store_true')
     sub.add_parser('store').add_argument('paths',type=Path,nargs='+')
     s=sub.add_parser('source');s.add_argument('commit');s.add_argument('dest',type=Path)
     a=parser.parse_args()
@@ -224,6 +244,9 @@ def main():
     elif a.action=='reap':
         with locked() as ok:
             if ok:reap(a.root.resolve(),a.dry_run)
+    elif a.action=='strays':
+        with locked() as ok:
+            if ok:strays(HOME,{root for root,_ in pool_jobs(HOME/'Library/LaunchAgents')},a.dry_run)
     elif a.action=='store':store([p.resolve() for p in a.paths])
     else:source(a.commit,a.dest.resolve())
 

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsmack studio</title>
+<style>
+:root{color-scheme:light dark;--bg:#faf9f6;--panel:#fff;--ink:#202d2b;--muted:#576763;--line:#cbd3ce;--accent:#205e50;--bad:#a52b29;--soft:#eef2ee;--selected:#d5e9df}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}header,main{max-width:1200px;margin:auto;padding:24px}header{border-bottom:1px solid var(--line)}h1{font-size:26px;margin:0}h2{font-size:22px}h3{font-size:18px;margin:0 0 8px}p{margin:8px 0}section{margin-bottom:28px}article,.panel{padding:18px;border:1px solid var(--line);border-radius:7px;background:var(--panel);margin:12px 0}button,input,textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:8px 12px}button{cursor:pointer;color:var(--accent);border-color:var(--accent)}button:hover{background:var(--soft)}button:disabled{opacity:.5;cursor:default}input:not([type=checkbox]),textarea{width:100%}textarea{min-height:100px;resize:vertical}label{display:block;margin:12px 0}input[type=checkbox]{margin-right:8px}a{color:var(--accent)}:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.muted{color:var(--muted)}.pass{color:var(--accent)}.fail,.error{color:var(--bad)}.error{white-space:pre-wrap}.row,.chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.chip{font:13px ui-monospace,monospace;padding:4px 8px;border:1px solid var(--line);border-radius:5px}.columns{display:grid;grid-template-columns:1fr 1fr;gap:20px}.columns>*{min-width:0}img{display:block;width:100%;height:auto;border:1px solid var(--line)}.lines{max-height:540px;overflow:auto;border:1px solid var(--line);touch-action:pan-y}.line{display:flex;width:100%;border:0;border-radius:0;padding:5px 8px;text-align:left;color:var(--ink);font:14px/1.5 ui-monospace,monospace;user-select:none;touch-action:none}.number{flex:0 0 4ch;color:var(--muted)}.text{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}.line.selected{background:var(--selected)}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:14px;font:13px/1.6 ui-monospace,monospace;max-height:420px;overflow:auto}#log{min-height:90px}iframe{width:100%;height:1200px;border:1px solid var(--line);background:var(--panel)}[hidden]{display:none!important}article,p,code{overflow-wrap:anywhere}.view{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}summary{cursor:pointer}small{font-size:13px}
+@media(prefers-color-scheme:dark){:root{--bg:#161d1b;--panel:#1b2522;--ink:#e3eae5;--muted:#aabbb3;--line:#42534a;--accent:#8bd2b8;--bad:#ff9c93;--soft:#26342e;--selected:#345447}}
+@media(max-width:720px){.columns{grid-template-columns:1fr}header,main{padding:18px}.lines{max-height:400px}}
+</style>
+<header><h1>dsmack studio</h1><p class="muted">Recordings are decrypted by the studio process on this machine; their text is shown only on this page.</p></header>
+<main>
+<section aria-labelledby="recordings-title"><div class="row"><h2 id="recordings-title">Recordings</h2><button id="refresh">Refresh</button></div><p id="list-error" class="error" role="alert"></p><div id="records"></div></section>
+<p id="open-error" class="error" role="alert"></p>
+<section id="workspace" hidden><h2 id="record-title"></h2><p class="muted">Drag across lines to add a range. Shift-click extends from the last anchor. Use Enter or Space to select a line, with Shift to extend.</p><div id="pages"></div>
+<div class="panel"><div class="row"><h3>Staged</h3><button id="clear">Clear</button></div><div id="stage" class="chips"></div><p class="muted">Whole page text discloses every line; the leak check lists matching lines.</p></div>
+<div class="panel"><h2>Question</h2><label>Question<textarea id="prompt"></textarea></label><label>Answers, comma-separated<input id="answers" type="text" autocomplete="off"></label><div id="answer-chips" class="chips"></div><label>Output name<input id="out" type="text" pattern="[A-Za-z0-9_.-]+" autocomplete="off"></label></div>
+<section><h2>This view will disclose</h2><p class="muted">lines.json carries a salted hash of every line of the page, not its text.</p><p id="preview-status" role="status"></p><div id="disclose"></div></section>
+<section><h2>Leak check</h2><div id="hits" aria-live="polite"></div><p class="muted">The scan is the same as <code>dsmack-agent leak</code>, which runs on the finished card.</p></section>
+<button id="run" disabled>Run view on attested Mac</button><p class="muted">Three runs. A view takes several minutes.</p>
+</section>
+<section id="run-panel" hidden><h2>Run log</h2><p id="run-status" role="status"></p><pre id="log" tabindex="0" aria-label="Run log"></pre></section>
+<section id="card-panel" hidden><h2 id="card-title">Card</h2><iframe id="card" title="Card verifier"></iframe></section>
+<form id="bundle" class="panel" hidden><h2>Write bundle</h2><p id="bundle-out"></p><label>Made-by link (optional)<input id="made-by" type="url"></label><label>Maker’s note (optional)<textarea id="note"></textarea></label><button id="bundle-button">Write bundle</button><pre id="bundle-status" role="status"></pre></form>
+</main>
+<script type="module">
+import { verifyCard, headline } from './verifier/verify.mjs';
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
+const button = (text, action) => { const b = el('button', text); b.type = 'button'; b.onclick = action; return b; };
+async function response(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  if (!r.ok) throw Error(await r.text());
+  return r;
+}
+async function api(path, body) { return (await response('api/' + path, body)).json(); }
+let records = [], current, pages = [], busy = false, runOut, bundleOut, previewVersion = 0, timer, openVersion = 0;
+let verifyQueue = Promise.resolve(), listVersion = 0;
+const answers = () => $('answers').value.split(',').map(s => s.trim()).filter(Boolean);
+function showCard(name, tar = false) {
+  $('card-panel').hidden = false; $('card-title').textContent = 'Card · ' + name;
+  $('card').src = 'verifier/site/?url=' + encodeURIComponent(new URL('out/' + name + (tar ? '/card.tar' : '/card/'), location.href).href);
+}
+function openBundle(name) { bundleOut = name; $('bundle').reset(); $('bundle-status').textContent = ''; $('bundle-out').textContent = name; $('bundle').hidden = false; }
+async function refresh() {
+  const version = ++listVersion; $('list-error').textContent = ''; $('refresh').disabled = true;
+  try {
+    const data = await api('list'); if (version !== listVersion) return;
+    records = data.records; $('records').replaceChildren();
+    if (!records.length) $('records').append(el('p', 'No recordings.'));
+    for (const r of records) {
+      const box = el('article'), row = el('div', undefined, 'row'), c = el('code', 'C ' + r.C.slice(0, 16) + '…'); c.title = r.C;
+      row.append(el('h3', r.name), button('Open', () => openRecord(r.name))); box.append(row, c, el('p', r.snapshots.length + ' pages', 'muted'));
+      for (const s of r.snapshots) box.append(el('p', s.origin + ' · ' + s.time, 'muted'));
+      const status = el('p', r.card ? 'checking…' : 'NOT VERIFIED · No record card', 'muted'); box.append(status);
+      if (r.card) verifyQueue = verifyQueue.then(async () => {
+        if (version !== listVersion) return;
+        try {
+          const result = await verifyCard(n => response('out/' + r.name + '/card/' + n).then(r => r.arrayBuffer()).then(b => new Uint8Array(b)));
+          status.textContent = headline(result); status.className = status.textContent.startsWith('VERIFIED') ? 'pass' : status.textContent.startsWith('FAILED') ? 'fail' : 'muted';
+        } catch (e) { status.textContent = e.message; status.className = 'error'; }
+      });
+      for (const v of r.views) {
+        const view = el('div', undefined, 'view'); view.append(el('strong', v.name), el('p', v.prompt), el('p', 'Answer: ' + (v.answer ?? 'no verdict')));
+        view.append(el('p', 'Staged: ' + (v.staged == null ? 'no verdict' : v.staged.join(', ')), 'muted'));
+        if (v.card) view.append(button('Show card', () => { showCard(v.name, v.tar); openBundle(v.name); }));
+        box.append(view);
+      }
+      $('records').append(box);
+    }
+  } catch (e) { $('list-error').textContent = e.message; }
+  finally { if (version === listVersion) $('refresh').disabled = false; }
+}
+function stage() {
+  return pages.flatMap(p => [...(p.whole.checked ? [p.page + '/text.txt'] : p.ranges.map(([a,b]) => p.page + '/text.txt:' + a + '-' + b)), ...(p.screen.checked ? [p.page + '/screen.jpg'] : [])]);
+}
+function paint(p, range) {
+  p.rows.forEach((row, i) => { const n = i + 1, selected = p.whole.checked || p.ranges.some(([a,b]) => n >= a && n <= b) || (range && n >= range[0] && n <= range[1]); row.classList.toggle('selected', !!selected); row.setAttribute('aria-pressed', String(!!selected)); });
+}
+function addRange(p, a, b) {
+  const merged = [];
+  for (const range of [...p.ranges, [Math.min(a,b), Math.max(a,b)]].sort((a,b) => a[0]-b[0])) {
+    const last = merged.at(-1); if (last && range[0] <= last[1]+1) last[1] = Math.max(last[1], range[1]); else merged.push([...range]);
+  }
+  p.ranges = merged; changed();
+}
+function pageBlock(p, name) {
+  p.ranges = []; p.rows = []; p.anchor = null;
+  const box = el('article'), cols = el('div', undefined, 'columns'), lines = el('div', undefined, 'lines'), side = el('div');
+  box.append(el('h3', 'Page ' + p.page + ' · ' + p.title), el('p', p.url), el('p', p.time, 'muted'));
+  const options = el('div', undefined, 'row');
+  for (const [key, text] of [['whole','whole page text'], ['screen','screenshot']]) {
+    const label = el('label'); p[key] = el('input'); p[key].type = 'checkbox'; p[key].onchange = changed; label.append(p[key], document.createTextNode(text)); options.append(label);
+  }
+  box.append(options, cols); cols.append(lines, side);
+  let drag;
+  p.lines.forEach((text, i) => {
+    const n = i+1, row = button('', () => {}); row.className = 'line'; row.dataset.line = n;
+    row.append(el('span', n, 'number'), el('span', text, 'text')); row.setAttribute('aria-label', 'Line ' + n + ': ' + text);
+    row.onpointerdown = e => { if (e.button !== 0) return; e.preventDefault(); row.focus(); drag = {id:e.pointerId, start:e.shiftKey && p.anchor !== null ? p.anchor : n, end:n}; if (!e.shiftKey || p.anchor === null) p.anchor = n; row.setPointerCapture(e.pointerId); paint(p, [Math.min(drag.start,n), Math.max(drag.start,n)]); };
+    row.onpointermove = e => { if (!drag || drag.id !== e.pointerId) return; const hit = document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-line]'); if (hit && lines.contains(hit)) { drag.end = Number(hit.dataset.line); paint(p, [Math.min(drag.start,drag.end),Math.max(drag.start,drag.end)]); } };
+    row.onpointerup = e => { if (!drag || drag.id !== e.pointerId) return; const d = drag; drag = null; addRange(p,d.start,d.end); };
+    row.onpointercancel = row.onlostpointercapture = () => { drag = null; paint(p); };
+    row.onclick = e => { if (e.detail !== 0) return; const a = e.shiftKey && p.anchor !== null ? p.anchor : n; if (!e.shiftKey || p.anchor === null) p.anchor = n; addRange(p,a,n); };
+    p.rows.push(row); lines.append(row);
+  });
+  const link = el('a'), img = el('img'); link.target = '_blank'; link.rel = 'noopener'; img.alt = 'Screenshot of page ' + p.page;
+  response('api/screen/' + name + '/' + p.page).then(r => r.blob()).then(blob => {
+    if (!pages.includes(p)) return;
+    p.imageURL = URL.createObjectURL(blob); img.src = p.imageURL; link.href = p.imageURL;
+    link.append(img); side.append(link, el('small', 'Click the screenshot to see full size.', 'muted'));
+  }).catch(e => side.append(el('p', e.message, 'error')));
+  return box;
+}
+async function openRecord(name) {
+  const version = ++openVersion; $('open-error').textContent = ''; $('workspace').hidden = true;
+  for (const p of pages) if (p.imageURL) URL.revokeObjectURL(p.imageURL);
+  current = null; pages = []; changed();
+  try {
+    const data = await api('record/' + name); if (version !== openVersion) return;
+    current = data.name; pages = data.pages; $('pages').replaceChildren(...pages.map(p => pageBlock(p, current)));
+    $('record-title').textContent = 'Recording · ' + current; $('prompt').value = ''; $('answers').value = '';
+    const used = new Set(records.flatMap(r => [r.name, ...r.views.map(v => v.name)])); let n = 1; while (used.has(current + '-view-' + n)) n++;
+    $('out').value = current + '-view-' + n; $('workspace').hidden = false; changed();
+  } catch (e) { if (version === openVersion) $('open-error').textContent = e.message; }
+}
+function updateRun() { $('run').disabled = busy || !current || !stage().length || !$('prompt').value.trim() || answers().length < 2; }
+function changed() {
+  const version = ++previewVersion; clearTimeout(timer); updateRun(); $('stage').replaceChildren();
+  for (const p of pages) {
+    paint(p);
+    const chip = (text, remove) => { const b = button(text + ' ×', () => { remove(); changed(); }); b.className = 'chip'; b.setAttribute('aria-label', 'Remove ' + text); $('stage').append(b); };
+    if (p.whole.checked) chip(p.page + '/text.txt', () => { p.whole.checked = false; });
+    else p.ranges.forEach(([a,b], i) => chip(p.page + '/text.txt:' + a + '-' + b, () => p.ranges.splice(i,1)));
+    if (p.screen.checked) chip(p.page + '/screen.jpg', () => { p.screen.checked = false; });
+  }
+  $('answer-chips').replaceChildren(...answers().map(a => el('span', a, 'chip')));
+  $('disclose').replaceChildren(); $('hits').replaceChildren(); $('preview-status').className = '';
+  $('preview-status').textContent = stage().length ? 'Checking disclosure…' : 'Select lines or files to preview this view.';
+  if (stage().length) timer = setTimeout(() => preview(version), 300);
+}
+function request() { return {record:current, stage:stage(), prompt:$('prompt').value, answers:answers()}; }
+async function preview(version) {
+  try {
+    const data = await api('preview', request()); if (version !== previewVersion) return;
+    $('preview-status').textContent = '';
+    for (const file of data.disclose) { const block = el('div'); block.append(el('h3', file.name + ' · ' + file.bytes + ' bytes'), file.text === null ? el('p', 'A screenshot of the whole visible page. The leak check does not read images.', 'fail') : el('pre', file.text)); $('disclose').append(block); }
+    if (!data.hits.length) $('hits').append(el('p', "None of the recording's other " + data.needles + ' lines or page URLs appear in what this view discloses', 'pass'));
+    else {
+      $('hits').append(el('p', 'Other recording text appears in this view:', 'fail')); const list = el('ul');
+      for (const h of data.hits) { const where = h.file === 'question' ? 'the question or answers text' : h.file.startsWith('record/') ? 'the record card the view card holds' : 'staged files'; list.append(el('li', h.label + ' — ' + where + ' · ' + h.file + ' · offset ' + h.offset + ' · ' + h.times + ' times')); }
+      $('hits').append(list);
+    }
+  } catch (e) { if (version === previewVersion) { $('preview-status').textContent = e.message; $('preview-status').className = 'error'; } }
+}
+$('run').onclick = async () => {
+  if ($('run').disabled) return;
+  $('run-panel').hidden = false; $('run-status').className = ''; $('run-status').textContent = ''; $('log').textContent = '';
+  const out = $('out').value;
+  if (!/^[A-Za-z0-9_.-]+$/.test(out) || out === '.' || out === '..') { $('run-status').textContent = 'Use a new output name containing letters, numbers, underscores, dots or hyphens.'; return; }
+  busy = true; updateRun(); $('bundle').hidden = true; $('card-panel').hidden = true;
+  try { const data = await api('run', {...request(), out}); runOut = data.out; $('run-status').textContent = 'Running · ' + runOut; setTimeout(poll, 2000); }
+  catch (e) { $('run-status').textContent = e.message; $('run-status').className = 'error'; busy = false; updateRun(); }
+};
+async function poll() {
+  try {
+    const data = await api('run/' + runOut); $('log').textContent = data.log; $('log').scrollTop = $('log').scrollHeight;
+    if (data.code === null) { setTimeout(poll, 2000); return; }
+    busy = false; updateRun(); $('run-status').textContent = data.code === 0 ? 'Run complete · ' + runOut : 'Run failed (exit ' + data.code + ')';
+    $('run-status').className = data.code === 0 ? 'pass' : 'error';
+    if (data.code === 0) { showCard(runOut); openBundle(runOut); }
+    await refresh();
+  } catch (e) { $('run-status').textContent = e.message; $('run-status').className = 'error'; }
+}
+$('bundle').onsubmit = async e => {
+  e.preventDefault(); const out = bundleOut; $('bundle-button').disabled = true; $('bundle-status').className = ''; $('bundle-status').textContent = 'Writing bundle…';
+  try {
+    const data = await api('bundle', {out, made_by:$('made-by').value, note:$('note').value});
+    if (data.code !== 0) { $('bundle-status').className = 'error'; $('bundle-status').textContent = 'Bundle failed (exit ' + data.code + ')\n' + data.log; return; }
+    $('bundle-status').textContent = data.log + '\n' + data.tar; showCard(out,true);
+  } catch (e) { $('bundle-status').textContent = e.message; $('bundle-status').className = 'error'; }
+  finally { $('bundle-button').disabled = false; }
+};
+$('clear').onclick = () => { for (const p of pages) { p.ranges = []; p.whole.checked = p.screen.checked = false; p.anchor = null; } changed(); };
+$('prompt').oninput = $('answers').oninput = changed; $('refresh').onclick = refresh;
+await refresh();
+</script>
+</html>

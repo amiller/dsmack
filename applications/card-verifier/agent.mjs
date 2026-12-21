@@ -25,7 +25,7 @@ async function summary(dir, id, site, commit, verifier) {
   const agreed = verdict.run_answers?.filter((x) => x === verdict.answer).length;
   const kind = record ? "record" : view ? "view" : request.tab ? "browser-tab" : "repo-files";
   const where = record ? `${snaps.length} pages from ${origins.join(", ")}`
-    : view ? `${verdict.staged.join(", ")} of a recording of ${origins.join(", ")} made after Base Sepolia block ${recordRequest.bound_block?.number}`
+    : view ? `${Object.values(disclosed).flat().length || verdict.staged.length} ${Object.keys(disclosed).length ? "lines" : "files"} of ${pages.length} page${pages.length > 1 ? "s" : ""} from ${origins.join(", ")}, recorded after Base Sepolia block ${recordRequest.bound_block?.number},`
     : request.tab ? `a logged-in browser tab (${card.source.made_by ? "maker says: " + card.source.note : "site not stated"})`
     : `files of ${card.source.repo}@${card.source.commit?.slice(0, 12)}`;
   const line = record ? `${model}, in an attested dsmack guest on an App Attest Mac, recorded ${where} into an encrypted recording (C=${verdict.recording.C.slice(0, 12)}…); the card proves the recording exists and when, not what it says.`
@@ -42,6 +42,7 @@ async function summary(dir, id, site, commit, verifier) {
     schema: "dsmack.card-summary/1",
     id, kind,
     claim: line,
+    to_verify: "Run verify.command in a shell; exit 0 means the bundle's attestation, the chain reads and the expectation all check out. site_check is only this site's word.",
     question: record ? null : request.prompt,
     answer: record ? null : verdict.answer,
     allowed_answers: request.answers ?? null,
@@ -82,11 +83,14 @@ const page = (s) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta 
 <title>${esc(s.claim.slice(0, 80))}</title><link rel="alternate" type="application/json" href="${esc(s.links.json)}">
 <link rel="stylesheet" href="../site/style.css"><body><main>
 <p><strong>${esc(s.claim)}</strong></p>
-<p><dsmack-card src="${esc(s.links.bundle)}" expect='${esc(JSON.stringify(s.verify.expect))}'>Not verified in this browser yet (needs JavaScript).</dsmack-card></p>
+<p>This page is the site's description. To verify the card yourself, run this command (node 18+, curl); exit code 0 means every check passed, 1 a check failed, 2 a check could not be made:</p>
+<pre>${esc(s.verify.command)}</pre>
+<p>Agents: <a href="${esc(s.links.json)}">${esc(s.links.json)}</a> has everything on this page as JSON, and <a href="../llms.txt">/llms.txt</a> explains how to read the result and write your own --expect.</p>
+<p>In this browser: <dsmack-card src="${esc(s.links.bundle)}" expect='${esc(JSON.stringify(s.verify.expect))}'>not checked (needs JavaScript).</dsmack-card></p>
+${s.source.maker_note ? `<p>The card maker says where the pages came from (not checked): ${esc(s.source.maker_note)}</p>` : ""}
 <p>Verifier: dsmack <a href="https://github.com/amiller/dsmack/tree/${esc(s.pins.verifier.commit)}/applications/card-verifier">${esc(s.pins.verifier.commit.slice(0, 12))}</a>${s.pins.verifier.tag ? " (" + esc(s.pins.verifier.tag) + ")" : ""}.
 Example: <a href="${esc(s.pins.workload.find_py)}">${esc(s.pins.workload.example_path)} at ${esc(s.pins.workload.example_commit.slice(0, 12))}</a>, workload manifest ${esc(s.pins.workload.manifest.slice(0, 12))}….</p>
-${s.disclosed?.staged_lines ? `<h2>The lines from the account's pages this card discloses</h2><pre>${esc(Object.entries(s.disclosed.staged_lines).map(([k, v]) => k + "\n  " + v.join("\n  ")).join("\n"))}</pre>` : ""}
-<h2>Verify it yourself</h2><pre>${esc(s.verify.command)}</pre><p>Exit 0 is a pass, 1 a failure, 2 could not check. Agents: <a href="${esc(s.links.json)}">${esc(s.links.json)}</a> has all of this as JSON; <a href="../llms.txt">llms.txt</a> explains it.</p>
+${s.disclosed?.staged_lines && Object.keys(s.disclosed.staged_lines).length ? `<h2>Everything this card discloses from the account's pages</h2><pre>${esc(Object.entries(s.disclosed.staged_lines).map(([k, v]) => k + "\n  " + v.join("\n  ")).join("\n"))}</pre>` : ""}
 <h2>What the card proves</h2><ul>${s.proven.map((x) => `<li>${esc(x)}`).join("")}</ul>
 <h2>What it does not prove</h2><ul>${s.not_proven.map((x) => `<li>${esc(x)}`).join("")}</ul>
 <p><a href="${esc(s.links.full_report)}">Full layer-by-layer report</a> · <a href="${esc(s.links.bundle)}">card bundle</a></p>

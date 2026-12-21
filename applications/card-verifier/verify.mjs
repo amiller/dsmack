@@ -178,10 +178,11 @@ function readTranscript(raw) {
   const init = events.filter((e) => e.type === "system" && e.subtype === "init");
   const turns = events.filter((e) => e.type === "assistant");
   const cwd = init[0]?.cwd ?? "", rel = (s) => typeof s === "string" ? s.replaceAll(cwd + "/", "") : JSON.stringify(s);
-  const results = Object.fromEntries(events.filter((e) => e.type === "user").flatMap((e) => e.message.content)
-    .filter((b) => b.type === "tool_result").map((b) => [b.tool_use_id, typeof b.content === "string" ? b.content : JSON.stringify(b.content)]));
+  const blocks = events.filter((e) => e.type === "user").flatMap((e) => e.message.content).filter((b) => b.type === "tool_result");
+  const results = Object.fromEntries(blocks.map((b) => [b.tool_use_id, typeof b.content === "string" ? b.content : JSON.stringify(b.content)]));
+  const failed = new Set(blocks.filter((b) => b.is_error).map((b) => b.tool_use_id));
   const calls = turns.flatMap((e) => e.message.content).filter((b) => b.type === "tool_use").map((b) => ({ name: b.name,
-    args: Object.entries(b.input).filter(([k]) => k !== "description").map(([, v]) => rel(v)).join(" "), input: b.input, result: results[b.id] ?? "" }));
+    args: Object.entries(b.input).filter(([k]) => k !== "description").map(([, v]) => rel(v)).join(" "), input: b.input, result: results[b.id] ?? "", failed: failed.has(b.id) }));
   const thinking = turns.flatMap((e) => e.message.content).filter((b) => b.type === "thinking");
   const limits = events.filter((e) => e.type === "rate_limit_event").map((e) => e.rate_limit_info);
   return { events, init, turns, calls, cwd, rel, thinking, limits, result: events.at(-1) };
@@ -574,7 +575,8 @@ function trusted({ card, request, compose, prompt, block, rpcs }, ctx) {
 }
 
 function unchecked({ card, request, verdict, runs, inputs }, ctx) {
-  const reads = [...new Set(runs.flatMap((r) => r.calls.filter((c) => c.name === "Read").map((c) => c.args)))];
+  const readsOf = (failed) => [...new Set(runs.flatMap((r) => r.calls.filter((c) => c.name === "Read" && !!c.failed === failed).map((c) => c.args)))];
+  const reads = readsOf(false), misses = readsOf(true);
   const other = [...new Set(runs.flatMap((r) => r.calls.filter((c) => c.name !== "Read").map((c) => `${c.name} ${c.args}`)))];
   return [
     ...("record" in request ? [
@@ -583,9 +585,9 @@ function unchecked({ card, request, verdict, runs, inputs }, ctx) {
     ] : [
       { text: `Whether the answer "${verdict.answer}" is right. The card shows what the agent concluded, not that it is true.` },
       request.agent.cli === "codex" ? { text: `What the agent saw beyond its transcripts. Across the runs it ran ${[...new Set(runs.flatMap((r) => r.calls.map((c) => `${c.name} ${c.args}`)))].join("; ") || "no commands"}. Whatever the answer depends on outside that, the agent assumed.` } :
-      { text: `What the agent saw beyond its transcripts. Across the runs it opened ${reads.length ? reads.join(", ") : "no files"}${"tab" in request ? "" : ` (${reads.length} of ${"recording" in request ? verdict.staged.length + " staged" : inputs.length} inputs)`} and ran ${other.join("; ") || "nothing else"}. Whatever the answer depends on outside that, the agent assumed.` },
+      { text: `What the agent saw beyond its transcripts. Across the runs it read ${reads.length ? reads.join(", ") : "no files"}${"tab" in request ? "" : ` (${"recording" in request ? verdict.staged.length + " staged" : inputs.length} inputs)`}${misses.length ? `, tried to open ${misses.join(", ")}, which did not exist,` : ""} and ran ${other.join("; ") || "nothing else"}. Whatever the answer depends on outside that, the agent assumed.` },
     ]),
-    ...("recording" in request ? [{ text: "Whose account the pages show. The record run's tab reached the browser service as a private input; the card names each page's origin, and the staged lines say only what they say." }] : []),
+    ...("recording" in request ? [{ text: "Whose account the pages show and which page of the site they are. The record run's tab and start URL are private inputs the card maker chose; the card shows each page's origin, not its path or title, and the staged lines say only what they say. The record brief (record/request.json) is the maker's description of the pages." }] : []),
     ...("recording" in request ? [{ text: "Which files of the recording were left out of the view. The holder of the recording key chose what to stage; the verdict names the staged files, and the unstaged ones are known only by C." }] : []),
     ...("tab" in request ? [{ text: `What served the pages the agent visited. ${card.source.note ? `The card maker says: ${card.source.note} (not checked)` : "The card does not say."}`, href: card.source.made_by }] : []),
     ...(request.tab === true ? [{ text: "Which tab the browser held. It reached the browser service as a private input, which neither the request nor the attestation commits to; the manifest shows which service received it and where that service could connect." }] : []),

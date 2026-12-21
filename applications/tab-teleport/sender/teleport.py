@@ -7,7 +7,7 @@ yt-dlp decrypts cookie values; the cookie database gives the attributes yt-dlp d
 session). localStorage comes from the profile's LevelDB. The bundle goes straight to the bridge, never to disk, or with
 --emit to stdout, to pipe it to the Mac for an agent turn (dsmack-agent run --tab-secret).
 """
-import argparse, json, os, re, sqlite3, subprocess, sys, urllib.error, urllib.request
+import argparse, json, os, re, sqlite3, subprocess, sys, time, urllib.error, urllib.request
 from urllib.parse import urlsplit
 from yt_dlp.cookies import extract_cookies_from_browser, _get_chromium_based_browser_settings
 from chrome_localstorage import read_localstorage
@@ -28,7 +28,8 @@ def cookies(browser, profile, domain):
         c = {'domain': host, 'path': path, 'name': name, 'value': values[(host, path, name)], 'secure': bool(sec),
              'httpOnly': bool(http), 'session': not pers, 'hostOnly': not host.startswith('.'), 'sameSite': SAMESITE[ss]}
         if pers: c['expirationDate'] = exp / 1e6 - 11644473600
-        out.append(c)
+        # The guest sets the cookies minutes later, and chrome.cookies.set rejects an expired one; skip those expiring within the hour.
+        if not pers or c['expirationDate'] > time.time() + 3600: out.append(c)
     return out
 
 def traits(browser, profile):

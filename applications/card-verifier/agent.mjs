@@ -3,6 +3,8 @@
 import { readFile, readdir, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+const tagOf = (c) => execFileSync("git", ["tag", "--points-at", c], { encoding: "utf8" }).split("\n").filter(Boolean)[0] ?? null;
 import { verifyCard, headline } from "./verify.mjs";
 
 const REPO = "amiller/dsmack", FILES = ["verify.mjs", "attest.mjs", "bundle.mjs"];
@@ -64,8 +66,8 @@ async function summary(dir, id, site, commit, verifier) {
     not_proven: r.unchecked.map((t) => t.text),
     trusted: r.trusted.map((t) => t.text),
     pins: {
-      verifier: { repo: `https://github.com/${REPO}`, commit, files: verifier, tag: null },
-      workload: { manifest: card.pins.manifest, find_py: `https://github.com/${REPO}/blob/${wl}/applications/agent-turns/find.py`, example_commit: wl, example_path: "applications/agent-turns", tag: null },
+      verifier: { repo: `https://github.com/${REPO}`, commit, files: verifier, tag: tagOf(commit) },
+      workload: { manifest: card.pins.manifest, find_py: `https://github.com/${REPO}/blob/${wl}/applications/agent-turns/find.py`, example_commit: wl, example_path: "applications/agent-turns", tag: tagOf(wl) },
       runner_cdhash: card.pins.runner_cdhash, base_image: card.pins.os_image, chain: card.chain, evidence_block: card.evidence_block,
     },
     site_check: { result: r.result, headline: headline(r), checked_at: new Date().toISOString(), note: "The site's own run of verify.mjs when it was built. It is the site's word; run verify.command to check yourself." },
@@ -92,7 +94,7 @@ const page = (s) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta 
 <p>In this browser: <dsmack-card src="${esc(s.links.bundle)}" expect='${esc(JSON.stringify(s.verify.expect))}'>not checked (needs JavaScript).</dsmack-card></p>
 ${s.source.maker_note ? `<p>The card maker says where the pages came from (not checked): ${esc(s.source.maker_note)}</p>` : ""}
 <p>Verifier: dsmack <a href="https://github.com/amiller/dsmack/tree/${esc(s.pins.verifier.commit)}/applications/card-verifier">${esc(s.pins.verifier.commit.slice(0, 12))}</a>${s.pins.verifier.tag ? " (" + esc(s.pins.verifier.tag) + ")" : ""}.
-Example: <a href="${esc(s.pins.workload.find_py)}">${esc(s.pins.workload.example_path)} at ${esc(s.pins.workload.example_commit.slice(0, 12))}</a>, workload manifest ${esc(s.pins.workload.manifest.slice(0, 12))}….</p>
+Example: <a href="${esc(s.pins.workload.find_py)}">${esc(s.pins.workload.example_path)} at ${esc(s.pins.workload.example_commit.slice(0, 12))}</a>${s.pins.workload.tag ? " (" + esc(s.pins.workload.tag) + ")" : ""}, workload manifest ${esc(s.pins.workload.manifest.slice(0, 12))}….</p>
 ${s.disclosed?.staged_lines && Object.keys(s.disclosed.staged_lines).length ? `<h2>Everything this card discloses from the account's pages</h2><pre>${esc(Object.entries(s.disclosed.staged_lines).map(([k, v]) => k + "\n  " + v.join("\n  ")).join("\n"))}</pre>` : ""}
 <h2>What the card proves</h2><ul>${s.proven.map((x) => `<li>${esc(x)}`).join("")}</ul>
 <h2>What it does not prove</h2><ul>${s.not_proven.map((x) => `<li>${esc(x)}`).join("")}</ul>

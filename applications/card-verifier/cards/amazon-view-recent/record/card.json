@@ -1,0 +1,18 @@
+{
+  "card": "dsmack.agent-check/2",
+  "source": {},
+  "pins": {
+    "runner_cdhash": "0c3d3c90bb26fa01d01aff1fba61f83d395bc8e2df29d2ec5b95acff2c75969f",
+    "os_image": "8783a3bea61a43f48b5b625667ca49784975b0e8d908d4d3b0890d0867bf6030",
+    "manifest": "5fa402db049230e035871a5e1ae4d6c10fd5896778bfcbf211dc30bef195fb6f"
+  },
+  "chain": {
+    "id": 84532,
+    "attest": "0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e",
+    "canary": "0x95afFDb230772F350dF71d1DF5597FCC69a690D3"
+  },
+  "evidence_block": {
+    "number": 74770638,
+    "hash": "0xde2f0f546709500bdf4726ad71182385f16d8acffd89a99a720671bbd78480b3"
+  }
+}

@@ -477,7 +477,7 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
   });
 
   await step("Canary", "What the Canary contract stakes on this build and image, and whether it has burned them, at the latest block", async (v) => {
-    const L = ctx.latest ?? await chain.latest();
+    const L = ctx.latest ??= await chain.latest();
     v("Read at", `block ${L}, the latest the built-in RPCs have`);
     const n = Number(await chain.storage(CHAIN.canary, "0x0", L));
     const entries = await Promise.all(Array.from({ length: n }, async (_, i) => { const b = await chain.call(CHAIN.canary, "0xb30906d4" + i.toString(16).padStart(64, "0"), L);
@@ -512,7 +512,7 @@ export async function verifyCard(load, { rpcs = [], expect } = {}) {
   });
 
   const prompt = { text: findPrompt(request, findpy), commit: findpy.commit, href: blob(findpy.commit, "applications/agent-turns/find.py") + "#L" + findpy.line };
-  const r = { card, request, verdict, manifest, compose, layers, prompt, inputs: ctx.inputs, runs: ctx.runs, rpcs: chain.rpcs, block: { ...eb, time: ctx.blockTime } };
+  const r = { card, request, verdict, manifest, compose, layers, prompt, inputs: ctx.inputs, runs: ctx.runs, rpcs: chain.rpcs, block: { ...eb, time: ctx.blockTime }, latest: ctx.latest };
   r.claim = claim(r);
   r.head = record ? `${model} recorded ${verdict.recording.snapshots.length} pages into recording ${verdict.recording.C.slice(0, 12)}…`
     : codex && request.agent.count_reroutes ? `${verdict.mismatches} of ${ctx.calls ?? "an unknown number of"} model calls rerouted from ${model} over ${request.runs} Codex runs, which answered "${verdict.answer}"`

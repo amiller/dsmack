@@ -1,4 +1,4 @@
-// ./test.sh runs this: test.mjs for each bundled card, one at a time (sepolia.base.org answers 429 above 25 requests a second),
+// node --test cards.test.mjs runs this: test.mjs for each bundled card, one at a time (sepolia.base.org answers 429 above 25 requests a second),
 // and for a card with an expect.json, the CLI with it exits 0, and 1 with the prompt, answer, bound_block_min or
 // record_bound_block_min changed, or with record_bound_block_min left out (a view's bound_block_min alone is its own block).
 import { test } from "node:test";

@@ -32,11 +32,22 @@ or a field is unknown. A view's expectation that gives `bound_block_min` must al
 In a browser or node, `verifyCard(load, { rpcs, expect })` from `verify.mjs` returns the same, with `load(name)`
 returning a card file's bytes.
 
-For agents, `deploy.sh` runs `node agent.mjs cards <out> <site> <commit>`, which writes for each card `c/<id>.html` (the
-claim in one line, the pinned commits, the disclosed lines, the command, what is and is not proven; it verifies on load),
-`c/<id>.json` (the same for a program, `dsmack.card-summary/1`, with `verify.command`: the verifier fetched from GitHub
-at the deployed commit, run on the bundle with `--expect c/<id>.expect.json`) and `c/index.json`. `llms.txt` and
-`AGENTS.md` at the site root say how to check a card. `--expect` also takes an https URL.
+`dist/dsmack-verify.mjs` is the one file a card page's command runs: `./build.sh` bundles `cli.mjs` with `verify.mjs`,
+`attest.mjs`, `bundle.mjs` and `review.mjs` (esbuild 0.24.2), and `dist.test.mjs` fails when the committed file differs
+from a fresh build. Given a card page URL it fetches `/cards/<id>.tar` and `/c/<id>.expect.json` from that site, checks
+the card, and ends with one line: `VERIFIED: <the card in one sentence> receipt: block <latest Base Sepolia block>`, or
+`FAILED: …` or `NOT CHECKED: …` (exit 0, 1, 2). For a review card (`review.mjs`: the question names an item and an ed25519
+key) the sentence is built from the attested question, and `--challenge <phrase> --sig <sig>` also checks that the key
+signed the phrase; `sign <private.pem> <phrase>` makes that signature.
+
+    curl -fsSL https://raw.githubusercontent.com/amiller/dsmack/<tag>/applications/card-verifier/dist/dsmack-verify.mjs | node --input-type=module - https://dsmack-verify.socrates1024.workers.dev/c/<id>
+
+`deploy.sh` needs a `card-verifier-vX.Y.Z` tag at HEAD, pushed, and runs `node agent.mjs cards <out> <site> <tag>`, which
+writes for each card `c/<id>.html` (the reader's page: the decision it serves, a short headline from the card's
+`context.json`, the command pinned to the tag, what the card reveals, how a reader could still be fooled, and the
+verifier's trust roots folded away; it checks the card in the browser on load), `c/<id>.json` (`dsmack.card-summary/2`,
+the same for a program, with `status: "unchecked"`), `c/<id>.expect.json` and `c/index.json`. Every card must pass
+when the site is built, but the site publishes no result of its own. `llms.txt` and `AGENTS.md` say how to check a card.
 
 Another site can show a card's result in one line, linked to the full report:
 

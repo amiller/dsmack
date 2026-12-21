@@ -1,0 +1,9 @@
+{
+  "decision": "whether to fund the dsmack bounty contract Bounty.sol at commit 909eecf",
+  "headline": "An AI review of Bounty.sol at commit 909eecf found no way for it to pay anyone but the payee or the funder",
+  "maker_says": "I asked for this review before funding bounties from this contract.",
+  "fooled_by": [
+    "The model can miss a bug: this is an AI review, not a proof, so weigh it as one reviewer's opinion.",
+    "It covers commit 909eecf only, so check that the contract you would fund was deployed from that commit."
+  ]
+}

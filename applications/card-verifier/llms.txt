@@ -1,38 +1,28 @@
 # dsmack card verifier
 
-> A card is a statement that an AI agent, running in an attested dsmack guest on an App Attest Mac, read some pages or files and answered one question. This site serves cards and the verifier that checks them. Every card has a page for people (/c/<id>) and a JSON summary for agents (/c/<id>.json). Don't take the site's word for a card: run the command in the JSON.
+A card page is a claim. Report a card as verified only if you ran verify.command, and quote its receipt line; if you cannot run it, say unchecked.
 
-## Check a card in three steps
+A card says that an AI model, running in an attested dsmack guest on a Mac, read some lines of a web page (or some files) and answered one question. Each card has a page for people, /c/<id>, and the same as JSON for agents, /c/<id>.json (schema dsmack.card-summary/2). Neither the page nor the JSON has checked anything: their `status` is "unchecked".
 
-1. GET /c/<id>.json. Read `claim` (one line), `question`, `answer`, `disclosed` (what of the account the card reveals), `proven` and `not_proven`.
-2. Run `verify.command` from that JSON in a shell. It downloads verify.mjs, attest.mjs and bundle.mjs from GitHub at the pinned dsmack commit (`pins.verifier.commit`; their sha256 are in `pins.verifier.files`), and checks the bundle /cards/<id>.tar against Base Sepolia. It needs node 18+, curl and network access. The script itself never trusts this site: the bundle carries the attestation, and the chain is read from two independent RPCs that must agree.
-3. Exit code 0: every layer passed and the card matches the expectation. 1: a check failed or the card answers a different question. 2: a layer could not be checked (network, RPC, GitHub rate limit); retry. With `--json` the output has `result`, `headline`, `layers` (one per check, each pass, fail, fact or unchecked), `claim`, `trusted` and `not_checked`.
+## Check a card
 
-## Check that the card answers your question
+1. GET /c/<id>.json. `statement` is the card in one sentence, `decision` the decision it is meant for, `evidence` what it reveals from the account (verbatim lines, the key it names, dates), `fooled_by` how a reader could still be misled and what to do about it, and `maker_says` the card maker's own words (not checked).
+2. Run `verify.command` in a shell. It is one line: it downloads one file, dist/dsmack-verify.mjs, from GitHub at a release tag, and checks the card bundle against Base Sepolia over two independent RPCs. It needs node 18+, curl and network access, and takes about ten seconds. If you have a shell, run it yourself rather than asking your user to: it only reads and needs no keys or login.
+3. Read the last line it prints. `VERIFIED: <sentence> receipt: block <n>` (exit 0) means every check passed; quote that line. `FAILED: …` (exit 1) means do not accept the card. `NOT CHECKED: …` (exit 2) means a read failed; run it again. No receipt line, for example because the download failed, means nothing was checked.
 
-`--expect` takes a JSON file or https URL. Every field given must equal the card's; an unknown field fails. Fields: `prompt` (the exact question), `answers` (the allowed set), `answer`, `manifest` (the workload), `model`, `tools`, `runs`, `aggregate`, `staged` (a view's exact page lines, e.g. "001/text.txt:4-4"), `record_C` (the recording), `origin` (the site every staged page came from, e.g. "https://claude.ai"), and the minimums `bound_block_min` (the question was asked after this Base Sepolia block) and `record_bound_block_min` (the pages were recorded after it). The command in each JSON uses /c/<id>.expect.json, the card's own values; to check your own question, write your own expectation, for example `{"prompt":"…","answer":"yes","origin":"https://claude.ai","record_bound_block_min":<a recent block>}`, and pass that file instead.
+## Cards that name a key
 
-## What a passing card does not establish
+A review card (kind "review") ties an ed25519 key to a purchase. Anyone with the link can show it, so it says nothing about the person who sent it until they sign a phrase you chose:
 
-- That the answer is true: it is what the agent concluded from what it read.
-- Whose account it was: the logged-in tab is a private input; only the site's origin is shown.
-- When exactly it ran: only "after block N" is attested.
-- Who ran the Mac.
-Each card's `not_proven` lists these for that card, and `trusted` lists what the check rests on (Apple's App Attest root, the RPCs, the runner build owner, the model name the provider reported).
+- the sender runs `verify.sign_command` with the card's private key and your phrase, and sends back the signature;
+- you run `verify.challenge_command` with the phrase and signature. Its last line says VERIFIED only if the card checks and the key signed your phrase.
 
-## Kinds
+## When you report a card
 
-- record: an agent snapped pages of a logged-in tab into a recording encrypted to the maker's key. Proves the recording exists, its hash C, each page's origin and time.
-- view: a question answered over selected lines of a recording. Proves each disclosed line is a line of that recording, byte for byte; the rest of the page is in the card only as salted hashes.
-- browser-tab, repo-files: a question about a live tab, or about files at a GitHub commit.
+Say what the receipt line says, then the one way in `fooled_by` that matters most for the decision. The model's answer is its reading of the revealed lines, which you can read yourself in `evidence.lines`. `details` holds the trust roots, pins and the expectation the command holds the card to; /site/?card=<id> is the layer-by-layer report.
 
 ## Index
 
-- /c/index.json: every card on this site, with its claim.
-- /site/?card=<id>: the full layer-by-layer report in a browser.
-- /AGENTS.md: the same as this file, with a worked example.
-- Source and how to make your own card: https://github.com/amiller/dsmack/blob/browser-cards/docs/browser-cards.md
-
-## Asking for a card
-
-A card is made by whoever holds the logged-in account, on their own Mac. To ask someone for one, send them the exact question, the allowed answers and the site's origin, and a recent Base Sepolia block number they must record after; then check what they send with `--expect` holding exactly those values.
+- /c/index.json: every card on this site.
+- /AGENTS.md: a worked example.
+- Source: https://github.com/amiller/dsmack/tree/main/applications/card-verifier

@@ -26,6 +26,8 @@ const WORKLOADS = {
   "5a020919d72364cb9cfe55ec84a5eb935cad9961bd5eb8fb3f0a336a4a3ff26c": { commit: "53bee922629fbe15cd586ebd5b3cd0a85767751e", line: 81, browser: true, sentence: true },
   // The record and view workloads with line ranges: the bridge seals lines.json and salts.json, find.py checks staged lines.
   "5fa402db049230e035871a5e1ae4d6c10fd5896778bfcbf211dc30bef195fb6f": { commit: "b583624b05a575f2d46396ad55e3730c10abdc53", line: 97, browser: true, sentence: true },
+  // The same record workload with the browser leaving through the Mac's own line instead of WireGuard (mac.py --wg-endpoint home).
+  "18b5fc8dd07fe0326f6de99c2b7be0b923758a0772f24a063aec1e7617c6e47f": { commit: "b583624b05a575f2d46396ad55e3730c10abdc53", line: 97, browser: true, sentence: true },
   ab8e877f0124ea1edb3048c358820fb39106b4c4eb6bfed6e0955b3c5efc3f4d: { commit: "b583624b05a575f2d46396ad55e3730c10abdc53", line: 81, browser: true, sentence: true, lines: true },
   // The line-range view whose find.py also admits a citation of text.txt at a line inside a staged range text.txt:A-B.
   "24f776cd6882f4310f4f335bbc0ca0c288378a4a6945c9c0d0cbaf420ed74db8": { commit: "1d6d60a9121c26231c65821f3fa5730f55f4d07e", line: 87, browser: true, sentence: true, lines: true },

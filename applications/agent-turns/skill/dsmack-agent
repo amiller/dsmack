@@ -64,6 +64,10 @@ WORKLOADS = {None: ('dsmack-agent-edit-20261219', 'bad6379a1c9769bf23033d1db4bbb
                          '5c3ee236e459067199246d4344c7ae3346376d8713f3cb7c7acebde73e57701a'),
              'record': ('dsmack-agent-record-lines-20261218', '5fa402db049230e035871a5e1ae4d6c10fd5896778bfcbf211dc30bef195fb6f',
                         'eac96346a4f78d20b5084a2e8ad574bd8a57c6bb98fb7eff3e8621058829fe3d'),
+             # The record workload with the browser leaving through the Mac's own line (mac.py --wg-endpoint home), for sites
+             # that refuse the Proton exit.
+             'record-home': ('dsmack-agent-record-home-20261221', '18b5fc8dd07fe0326f6de99c2b7be0b923758a0772f24a063aec1e7617c6e47f',
+                             '1700a3a684038c6a50f75b138b156d395766a5c4b930f9f740adb91e9e140482'),
              'view': ('dsmack-agent-view-salt-20261219', 'd9028a093072ecc4e010172d36104ff0d01e42a578fe83426e2e16ff204e01f8',
                       '8dff3927d8f62b2a071ec2f05c8c0f74057a3c3695d7ea4fdb819045ecd16b22'),
              'view-lines-1219': ('dsmack-agent-view-lines-20261219', '24f776cd6882f4310f4f335bbc0ca0c288378a4a6945c9c0d0cbaf420ed74db8',
@@ -503,7 +507,7 @@ def run(args):
         digest = snapshot(args.repo.resolve(), out/'inputs')
         tree, kind = tree_of(out/'inputs'), 'codex' if args.agent == 'codex' else args.runs if args.answers else None
     else:
-        tree, digest, question['tab'], kind = tar({}, format=tarfile.USTAR_FORMAT), find.sha(b'[]'), True, 'record' if args.record else 'browser'
+        tree, digest, question['tab'], kind = tar({}, format=tarfile.USTAR_FORMAT), find.sha(b'[]'), True, ('record-home' if args.home_line else 'record') if args.record else 'browser'
         if args.record:
             recipient = subprocess.run(['age-keygen', '-y', str(RECORDING_KEY)], check=True, capture_output=True, text=True).stdout.strip()
             question['record'] = {'recipient': recipient}
@@ -534,6 +538,7 @@ def main():
                    'after the run; give --tools Read,Bash(tt:*)')
     p.add_argument('--record', metavar='NAME', help='instead of --repo: record pages of the tab NAME (as --tab-secret) '
                    'into a recording encrypted to ' + str(RECORDING_KEY) + '; --prompt says which pages; give --tools \'Bash(tt:*)\'')
+    p.add_argument('--home-line', action='store_true', help='with --record: the browser leaves through the Mac\'s own line, not Proton')
     p.add_argument('--view', type=Path, metavar='RECORD_OUT', help='instead of --repo: a 3-run question about the recording of '
                    'the record turn in RECORD_OUT, decrypted here and staged on the Mac for the one run; give --tools Read,Grep,Glob')
     p.add_argument('--stage', help='with --view: comma-separated globs of the recording files the view sees whole (default '

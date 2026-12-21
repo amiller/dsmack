@@ -11,6 +11,6 @@ curl -s https://dsmack-verify.socrates1024.workers.dev/c/amazon-review-key.json 
 
 The command ends with one line, for example:
 
-    VERIFIED: the holder of key ed25519:ggvwqaKR… bought "SVLING 178Pcs M6 Screws Assortment Kit" on Amazon and has not reviewed it yet. receipt: block 74812345
+    VERIFIED: the holder of key ed25519:ggvwqaKR… bought "SVLING 178Pcs M6 Screws Assortment Kit" on Amazon and has not reviewed it yet. receipt: block 74823429
 
 Exit 0 is verified, 1 failed (do not accept the card), 2 a read failed (run it again). If the card names a key, anyone with the link can show it: ask the sender to sign a phrase you choose with `verify.sign_command`, and run `verify.challenge_command` with the phrase and their signature. See /llms.txt.

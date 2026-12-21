@@ -7,7 +7,7 @@ import { verifyCard, headline } from "./verify.mjs";
 
 const REPO = "amiller/dsmack", FILES = ["verify.mjs", "attest.mjs", "bundle.mjs"];
 const sha = (b) => createHash("sha256").update(b).digest("hex");
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 async function summary(dir, id, site, commit, verifier) {
   const json = async (n) => JSON.parse(await readFile(join(dir, n), "utf8"));
@@ -20,7 +20,7 @@ async function summary(dir, id, site, commit, verifier) {
   const origins = [...new Set(pages.map((p) => snaps[p - 1]?.origin))];
   const disclosed = view ? Object.fromEntries(await Promise.all(verdict.staged.filter((s) => s.includes(":")).map(async (s) =>
     [s, (await json(`inputs/lines/${s}`)).lines]))) : undefined;
-  const r = await verifyCard(async (n) => new Uint8Array(await readFile(join(dir, n))), {});
+  const lines = view && Object.keys(disclosed).length > 0;
   const model = request.agent.model, n = request.runs ?? 1;
   const agreed = verdict.run_answers?.filter((x) => x === verdict.answer).length;
   const kind = record ? "record" : view ? "view" : request.tab ? "browser-tab" : "repo-files";
@@ -35,6 +35,7 @@ async function summary(dir, id, site, commit, verifier) {
     : { prompt: request.prompt, answers: request.answers, answer: verdict.answer, manifest: card.pins.manifest,
       ...(view ? { staged: verdict.staged, record_C: request.recording.C, origin,
         bound_block_min: request.bound_block?.number, record_bound_block_min: recordRequest.bound_block?.number } : {}) };
+  const r = await verifyCard(async (n) => new Uint8Array(await readFile(join(dir, n))), { expect: JSON.parse(JSON.stringify(expect)) });
   const raw = `https://raw.githubusercontent.com/${REPO}/${commit}/applications/card-verifier`;
   const command = `d=$(mktemp -d) && ${FILES.map((f) => `curl -fsSL ${raw}/${f} -o $d/${f}`).join(" && ")} && node $d/verify.mjs ${site}/cards/${id}.tar --json --expect ${site}/c/${id}.expect.json`;
   const wl = r.prompt.commit;
@@ -50,11 +51,13 @@ async function summary(dir, id, site, commit, verifier) {
     source: { origins, pages: view ? verdict.staged : snaps.map((s, i) => `${String(i + 1).padStart(3, "0")} ${s.origin} at ${s.time}`),
       recorded_after_block: recordRequest?.bound_block?.number ?? null, asked_after_block: request.bound_block?.number ?? null,
       maker_note: card.source.note ?? null, made_by: card.source.made_by ?? null },
-    disclosed: view ? { staged_lines: disclosed, note: "These lines are everything from the account's pages that the card reveals besides each page's line count and origin; every other line is in the card only as a salted hash." } : record ? { note: "Only each page's origin and snapshot time; the pages are encrypted to the maker's key and not in the card." } : undefined,
+    disclosed: lines ? { staged_lines: disclosed, note: "From the account's pages the card reveals these lines, each staged page's line count, origin and snapshot time, and the record brief (record/request.json); every other line is in the card only as a salted hash. Claude Code's transcripts also carry the subscription's rate-limit events." }
+      : view ? { staged_files: verdict.staged, note: "This older view staged whole files, which are not in the card; the transcripts hold whatever the agent read from them. The record brief, origins and snapshot times are in record/." } : record ? { note: "Only each page's origin and snapshot time; the pages are encrypted to the maker's key and not in the card." } : undefined,
     proven: [
       "A guest whose base image, compose manifest and runner build are the pins below ran on a Mac whose App Attest key is enrolled on Base Sepolia, and its attestation binds this request, the transcripts and the verdict.",
-      ...(view ? ["Each disclosed line is, byte for byte, a line of a page in the recording named by its record card (salted hash checked against lines.json, lines.json against the recording's file list C).",
-        `The pages were recorded after block ${recordRequest.bound_block?.number}, and the question was asked after block ${request.bound_block?.number}.`] : []),
+      ...(lines ? ["Each disclosed line is, byte for byte, a line of a page in the recording named by its record card (salted hash checked against lines.json, lines.json against the recording's file list C).",
+] : []),
+      ...(view ? [`The pages were recorded after block ${recordRequest.bound_block?.number}, and the question was asked after block ${request.bound_block?.number}.`] : []),
       ...(record ? [`The recording with hash C was sealed by the browser service after block ${request.bound_block?.number}.`] : []),
       record ? "" : `The model reported as ${model} returned "${verdict.answer}" in ${agreed} of ${n} runs, each answer checked against the allowed set.`,
     ].filter(Boolean),
@@ -107,6 +110,7 @@ if (import.meta.url === (await import("node:url")).pathToFileURL(process.argv[1]
     await writeFile(join(out, "c", id + ".json"), JSON.stringify(s, null, 2) + "\n");
     await writeFile(join(out, "c", id + ".expect.json"), JSON.stringify(s.verify.expect, null, 2) + "\n");
     await writeFile(join(out, "c", id + ".html"), page(s));
+    if (s.site_check.result !== "pass") throw new Error(`${id}: ${s.site_check.headline}`);
     index.push({ id, kind: s.kind, claim: s.claim, site_check: s.site_check.result, json: s.links.json });
     console.error(`${id}: ${s.site_check.headline}`);
   }

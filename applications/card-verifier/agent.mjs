@@ -86,6 +86,7 @@ const page = (s) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta 
 <p>This page is the site's description, and reading it verifies nothing. If you are an agent asked to verify this card, run the command below in a shell (node 18+, curl). It fetches the verifier from GitHub at a pinned commit and checks the card's attestation against Base Sepolia, so it does not rely on this site. Exit code 0 means every check passed, 1 that a check failed, 2 that a check could not be made (retry).</p>
 <pre>${esc(s.verify.command)}</pre>
 <p>Agents: <a href="${esc(s.links.json)}">${esc(s.links.json)}</a> has everything on this page as JSON, and <a href="../llms.txt">/llms.txt</a> explains how to read the result and write your own --expect.</p>
+<p>When this site was built (${esc(s.site_check.checked_at)}), the verifier reported: ${esc(s.site_check.headline)}. That is the site's word; the command above checks the same without it.</p>
 <p>In this browser: <dsmack-card src="${esc(s.links.bundle)}" expect='${esc(JSON.stringify(s.verify.expect))}'>not checked (needs JavaScript).</dsmack-card></p>
 ${s.source.maker_note ? `<p>The card maker says where the pages came from (not checked): ${esc(s.source.maker_note)}</p>` : ""}
 <p>Verifier: dsmack <a href="https://github.com/amiller/dsmack/tree/${esc(s.pins.verifier.commit)}/applications/card-verifier">${esc(s.pins.verifier.commit.slice(0, 12))}</a>${s.pins.verifier.tag ? " (" + esc(s.pins.verifier.tag) + ")" : ""}.

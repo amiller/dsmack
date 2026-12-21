@@ -1,0 +1,8 @@
+{
+  "says": "Test card: the test site shows user 'alice' logged in.",
+  "for": "A developer trying out dsmack cards. No real person or account is involved.",
+  "conclude": "A view can answer from whole recorded pages.",
+  "fooled": [
+    "Nothing here is about a real person or account: the pages are a fixed test site built into the guest image."
+  ]
+}

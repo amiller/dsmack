@@ -1,0 +1,8 @@
+{
+  "says": "Test card: the recorded browser's internet exit was in the US.",
+  "for": "A developer trying out dsmack cards. No real person or account is involved.",
+  "conclude": "The attested browser's traffic left from a US address when the pages were recorded.",
+  "fooled": [
+    "Nothing here is about a real person or account: the pages are a fixed test site built into the guest image."
+  ]
+}

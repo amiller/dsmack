@@ -1,0 +1,9 @@
+{
+  "says": "An AI review of Bounty.sol at commit 909eecf found no way for it to pay anyone but the attested payee or the funder.",
+  "for": "Someone deciding whether to fund a dsmack bounty contract.",
+  "conclude": "Claude Opus 4.8, given that exact commit three times in an attested guest, answered \"no\" each time to whether funds can reach anyone else, re-entrancy included.",
+  "fooled": [
+    "The model can miss a bug: this is an AI review, not a proof.",
+    "It covers commit 909eecf only, not later versions."
+  ]
+}

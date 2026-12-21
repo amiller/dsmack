@@ -1,0 +1,8 @@
+{
+  "says": "Test card: one page was recorded and sealed.",
+  "for": "A developer trying out dsmack cards. No real person or account is involved.",
+  "conclude": "A recording of the test site exists; its contents stay encrypted.",
+  "fooled": [
+    "Nothing here is about a real person or account: the pages are a fixed test site built into the guest image."
+  ]
+}

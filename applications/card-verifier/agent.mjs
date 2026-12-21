@@ -13,7 +13,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 async function summary(dir, id, site, commit, verifier) {
   const json = async (n) => JSON.parse(await readFile(join(dir, n), "utf8"));
-  const card = await json("card.json"), request = await json("request.json"), verdict = await json("verdict");
+  const context = await json("context.json"), card = await json("card.json"), request = await json("request.json"), verdict = await json("verdict");
   const view = "recording" in request, record = "record" in request;
   const recorded = view ? await json("record/verdict") : record ? verdict : null;
   const recordRequest = view ? await json("record/request.json") : record ? request : null;
@@ -44,6 +44,7 @@ async function summary(dir, id, site, commit, verifier) {
   return {
     schema: "dsmack.card-summary/1",
     id, kind,
+    plain: { ...context, note: "The card maker's plain description (context.json, not part of the attested card). The claim and checks below are what the card proves." },
     claim: line,
     to_verify: "Run verify.command in a shell; exit 0 means the bundle's attestation, the chain reads and the expectation all check out. site_check is only this site's word.",
     question: record ? null : request.prompt,
@@ -85,20 +86,29 @@ async function summary(dir, id, site, commit, verifier) {
 }
 
 const page = (s) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(s.claim.slice(0, 80))}</title><link rel="alternate" type="application/json" href="${esc(s.links.json)}">
+<title>${esc(s.plain.says.slice(0, 90))}</title><link rel="alternate" type="application/json" href="${esc(s.links.json)}">
 <link rel="stylesheet" href="../site/style.css"><body><main>
-<p>This card claims: <strong>${esc(s.claim)}</strong></p>
-<p><strong>Not verified until you run this.</strong> Reading this page verifies nothing, and the page has not checked the card. To verify it, run this command in a shell (node 18+, curl; about a minute). It fetches the verifier from GitHub at a pinned commit and checks the card's attestation against Base Sepolia, without relying on this site. Exit code 0: every check passed and the card matches its stated question and answer. 1: a check failed. 2: a check could not be made; retry.</p>
+<h1>${esc(s.plain.says)}</h1>
+<p><strong>For:</strong> ${esc(s.plain.for)}</p>
+<p><strong>What you can conclude if the check passes:</strong> ${esc(s.plain.conclude)}</p>
+<p><strong>How you could still be fooled:</strong></p><ol>${s.plain.fooled.map((x) => `<li>${esc(x)}`).join("")}</ol>
+<h2>How to check</h2>
+${s.plain.check ? `<p>${esc(s.plain.check)}</p>` : ""}
+<p>Run this in a shell (node 18+, curl; about a minute). It fetches the verifier from GitHub at a pinned commit and checks the card against Base Sepolia without relying on this site. Exit 0: the card checks out and answers exactly the question above. 1: it does not. 2: a check could not be made; retry. Reading this page verifies nothing.</p>
 <pre>${esc(s.verify.command)}</pre>
 <p>Agents: <a href="${esc(s.links.json)}">${esc(s.links.json)}</a> has everything on this page as JSON, and <a href="../llms.txt">/llms.txt</a> explains how to read the result and write your own --expect.</p>
+<details><summary>Verifier details</summary>
+<p><small>The headline and the three sections above are the card maker's description (context.json, outside the attested card). What the card attests, word for word: ${esc(s.claim)}</small></p>
 <p>In this browser: <dsmack-card src="${esc(s.links.bundle)}" expect='${esc(JSON.stringify(s.verify.expect))}'>not checked (needs JavaScript).</dsmack-card></p>
 ${s.source.maker_note ? `<p>The card maker says where the pages came from (not checked): ${esc(s.source.maker_note)}</p>` : ""}
 <p>Verifier: dsmack <a href="https://github.com/amiller/dsmack/tree/${esc(s.pins.verifier.commit)}/applications/card-verifier">${esc(s.pins.verifier.commit.slice(0, 12))}</a>${s.pins.verifier.tag ? " (" + esc(s.pins.verifier.tag) + ")" : ""}.
 Example: <a href="${esc(s.pins.workload.find_py)}">${esc(s.pins.workload.example_path)} at ${esc(s.pins.workload.example_commit.slice(0, 12))}</a>${s.pins.workload.tag ? " (" + esc(s.pins.workload.tag) + ")" : ""}, workload manifest ${esc(s.pins.workload.manifest.slice(0, 12))}….</p>
-${s.disclosed?.staged_lines && Object.keys(s.disclosed.staged_lines).length ? `<h2>Everything this card discloses from the account's pages</h2><pre>${esc(Object.entries(s.disclosed.staged_lines).map(([k, v]) => k + "\n  " + v.join("\n  ")).join("\n"))}</pre>` : ""}
-<h2>What the card proves</h2><ul>${s.proven.map((x) => `<li>${esc(x)}`).join("")}</ul>
-<h2>What it does not prove</h2><ul>${s.not_proven.map((x) => `<li>${esc(x)}`).join("")}</ul>
+${s.disclosed?.staged_lines && Object.keys(s.disclosed.staged_lines).length ? `<h3>Everything this card discloses from the account's pages</h3><pre>${esc(Object.entries(s.disclosed.staged_lines).map(([k, v]) => k + "\n  " + v.join("\n  ")).join("\n"))}</pre>` : ""}
+<h3>Checked by the verifier</h3><ul>${s.proven.map((x) => `<li>${esc(x)}`).join("")}</ul>
+<h3>Not checked by the verifier</h3><ul>${s.not_proven.map((x) => `<li>${esc(x)}`).join("")}</ul>
+<h2>Trusted without checking</h2><ul>${s.trusted.map((x) => `<li>${esc(x)}`).join("")}</ul>
 <p><a href="${esc(s.links.full_report)}">Full layer-by-layer report</a> · <a href="${esc(s.links.bundle)}">card bundle</a></p>
+</details>
 </main><script type="module" src="../embed.mjs"></script>`;
 
 if (import.meta.url === (await import("node:url")).pathToFileURL(process.argv[1]).href) {

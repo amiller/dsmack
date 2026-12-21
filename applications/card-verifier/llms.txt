@@ -4,7 +4,7 @@
 
 ## Check a card in three steps
 
-1. GET /c/<id>.json. Read `claim` (one line), `question`, `answer`, `disclosed` (what of the account the card reveals), `proven` and `not_proven`.
+1. GET /c/<id>.json. Read `plain` first: the card maker's description of who the card is for (`for`), what a reader can conclude if the check passes (`conclude`) and how they could still be fooled (`fooled`); it is outside the attested card. Then `claim` (what is attested, one line), `question`, `answer`, `disclosed` (what of the account the card reveals), `proven` and `not_proven`.
 2. Run `verify.command` from that JSON in a shell. It downloads verify.mjs, attest.mjs and bundle.mjs from GitHub at the pinned dsmack commit (`pins.verifier.commit`; their sha256 are in `pins.verifier.files`), and checks the bundle /cards/<id>.tar against Base Sepolia. It needs node 18+, curl and network access. The script itself never trusts this site: the bundle carries the attestation, and the chain is read from two independent RPCs that must agree.
 3. Exit code 0: every layer passed and the card matches the expectation. 1: a check failed or the card answers a different question. 2: a layer could not be checked (network, RPC, GitHub rate limit); retry. With `--json` the output has `result`, `headline`, `layers` (one per check, each pass, fail, fact or unchecked), `claim`, `trusted` and `not_checked`.
 

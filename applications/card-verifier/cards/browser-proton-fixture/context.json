@@ -1,0 +1,8 @@
+{
+  "says": "Test card: a copied login showed user 'alice' through a VPN exit.",
+  "for": "A developer trying out dsmack cards. No real person or account is involved.",
+  "conclude": "A signed-in tab still worked when the attested browser's traffic left through Proton VPN.",
+  "fooled": [
+    "Nothing here is about a real person or account: the pages are a fixed test site built into the guest image."
+  ]
+}

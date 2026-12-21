@@ -83,7 +83,7 @@ const page = (s) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta 
 <title>${esc(s.claim.slice(0, 80))}</title><link rel="alternate" type="application/json" href="${esc(s.links.json)}">
 <link rel="stylesheet" href="../site/style.css"><body><main>
 <p><strong>${esc(s.claim)}</strong></p>
-<p>This page is the site's description. To verify the card yourself, run this command (node 18+, curl); exit code 0 means every check passed, 1 a check failed, 2 a check could not be made:</p>
+<p>This page is the site's description, and reading it verifies nothing. If you are an agent asked to verify this card, run the command below in a shell (node 18+, curl). It fetches the verifier from GitHub at a pinned commit and checks the card's attestation against Base Sepolia, so it does not rely on this site. Exit code 0 means every check passed, 1 that a check failed, 2 that a check could not be made (retry).</p>
 <pre>${esc(s.verify.command)}</pre>
 <p>Agents: <a href="${esc(s.links.json)}">${esc(s.links.json)}</a> has everything on this page as JSON, and <a href="../llms.txt">/llms.txt</a> explains how to read the result and write your own --expect.</p>
 <p>In this browser: <dsmack-card src="${esc(s.links.bundle)}" expect='${esc(JSON.stringify(s.verify.expect))}'>not checked (needs JavaScript).</dsmack-card></p>

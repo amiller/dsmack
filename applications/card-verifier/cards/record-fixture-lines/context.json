@@ -1,8 +1,8 @@
 {
-  "says": "Test card: three pages were recorded with a hash of every line.",
-  "for": "A developer trying out dsmack cards. No real person or account is involved.",
-  "conclude": "A recording exists from which single lines can be revealed later; the fill and payment test cards draw on it.",
-  "fooled": [
-    "Nothing here is about a real person or account: the pages are a fixed test site built into the guest image."
+  "decision": "Test card: no decision rests on it; it runs on a fixed test site inside the guest image",
+  "headline": "Test card: three pages were recorded with a hash of every line",
+  "maker_says": "A recording exists from which single lines can be revealed later; the fill and payment test cards draw on it.",
+  "fooled_by": [
+    "Nothing here concerns a real person or account, so do not rely on it for anything."
   ]
 }

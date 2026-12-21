@@ -1,8 +1,8 @@
 {
-  "says": "Test card: two pages were recorded and sealed.",
-  "for": "A developer trying out dsmack cards. No real person or account is involved.",
-  "conclude": "A recording of the test site and an IP-lookup page exists; its contents stay encrypted.",
-  "fooled": [
-    "Nothing here is about a real person or account: the pages are a fixed test site built into the guest image."
+  "decision": "Test card: no decision rests on it; it runs on a fixed test site inside the guest image",
+  "headline": "Test card: two pages were recorded and sealed",
+  "maker_says": "A recording of the test site and an IP-lookup page exists; its contents stay encrypted.",
+  "fooled_by": [
+    "Nothing here concerns a real person or account, so do not rely on it for anything."
   ]
 }

@@ -7,7 +7,7 @@ A card says that an AI model, running in an attested dsmack guest on a Mac, read
 ## Check a card
 
 1. GET /c/<id>.json. `statement` is the card in one sentence, `decision` the decision it is meant for, `evidence` what it reveals from the account (verbatim lines, the key it names, dates), `fooled_by` how a reader could still be misled and what to do about it, and `maker_says` the card maker's own words (not checked).
-2. Run `verify.command` in a shell. It is one line: it downloads one file, dist/dsmack-verify.mjs, from GitHub at a release tag, and checks the card bundle against Base Sepolia over two independent RPCs. It needs node 18+, curl and network access, and takes about ten seconds. If you have a shell, run it yourself rather than asking your user to: it only reads and needs no keys or login.
+2. Run `verify.command` in a shell. It is one line: it downloads one file, dist/dsmack-verify.mjs, from GitHub at a release tag, and checks the card bundle against Base Sepolia over two independent RPCs. It needs node 18+, curl and network access, and takes about ten seconds. It only reads and needs no keys or login.
 3. Read the last line it prints. `VERIFIED: <sentence> receipt: block <n>` (exit 0) means every check passed; quote that line. `FAILED: …` (exit 1) means do not accept the card. `NOT CHECKED: …` (exit 2) means a read failed; run it again. No receipt line, for example because the download failed, means nothing was checked.
 
 ## Cards that name a key

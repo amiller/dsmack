@@ -40,7 +40,7 @@ if (review && !challenge) console.log(`Not shown: that whoever sent you this lin
 if (challenge) console.log(signedOk ? `Signature: the key ed25519:${review.key} signed "${challenge}".` : `Signature: INVALID. The signature does not match the card's key ed25519:${review.key} and the phrase "${challenge}".`);
 
 const said = review ? `the holder of key ed25519:${review.key.slice(0, 8)}… bought "${review.item}" on Amazon and has not reviewed it yet${signedOk ? `, and the presenter holds that key (signed "${challenge}")` : ""}.`
-  : `${request.answers ? `the model answered "${r.verdict.answer}" to the question printed above` : `the recording of ${r.verdict.recording.snapshots.length} page(s) from ${[...new Set(r.verdict.recording.snapshots.map((x) => x.origin))].join(", ")} was sealed after block ${request.bound_block?.number}`} (the card's page sums it up as "${summary.statement}").`;
+  : `${request.answers ? `the model answered "${r.verdict.answer}" to the question printed above` : `the recording of ${r.verdict.recording.snapshots.length} page(s) from ${[...new Set(r.verdict.recording.snapshots.map((x) => x.origin))].join(", ")} was sealed after block ${request.bound_block?.number}`} (the card's page sums it up as "${String(summary.statement).replace(/\s+/g, " ")}").`;
 const result = signedOk === false || r.result === "fail" ? "fail" : r.result;
 const receipt = `receipt: block ${r.latest ?? "not read"}`;
 console.log(result === "pass" ? `VERIFIED: ${said} ${receipt}`

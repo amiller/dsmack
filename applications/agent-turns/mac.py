@@ -115,15 +115,18 @@ def manifest(digest, base, agent, artifacts, browser=None, wg_endpoint=None):
     if browser:
         # The tab-teleport guest image (built with PRIVATE=/run/dsmack) with no host link: the agent reaches its bridge on
         # browser:7900. Its profile and the tab live in /run/dsmack, which no other service mounts, and it reaches the web
-        # only through WireGuard to wg_endpoint.
+        # only through WireGuard to wg_endpoint, or with wg_endpoint "home" straight out of the Mac's own line on tcp 80 and 443.
         sys.path.insert(0, str(ROOT/'applications/tab-teleport/guest'))
         from workload import CHROMIUM
         services['browser'] = {'image': f'127.0.0.1:5005/tab-teleport@{browser}', 'read_only': True, 'entrypoint': ['/opt/guest.sh'],
-                               'environment': {'VIEW': 'none', 'CHROMIUM_ARGS': json.dumps(CHROMIUM)},
+                               'environment': {'VIEW': 'none', 'CHROMIUM_ARGS': json.dumps(['--no-sandbox'] if wg_endpoint == 'home' else CHROMIUM)},
                                'volumes': ['/run/dsmack:/run/dsmack:rw']}
-        host, port = wg_endpoint.rsplit(':', 1)
         envs, required = ENVS | BROWSER_ENVS, REQUIRED + ['WG_PROFILE', 'TAB_0']
-        egress['browser'] = [{'destination': f'{host}/32', 'protocol': 'udp', 'port': int(port)}]
+        if wg_endpoint == 'home':
+            egress['browser'] = [{'destination': '0.0.0.0/0', 'protocol': 'tcp', 'port': p} for p in (80, 443)] + RESOLVER
+        else:
+            host, port = wg_endpoint.rsplit(':', 1)
+            egress['browser'] = [{'destination': f'{host}/32', 'protocol': 'udp', 'port': int(port)}]
     return canonical({
         'manifest_version': 4, 'name': kind['selector'], 'runner': RUNNER, 'base_vm': base_vm(base),
         'harness': {'name': 'python-application', 'path': '/usr/bin/python3.11', 'sha256': PYTHON, 'version': 'agent-turns-2',
@@ -198,7 +201,7 @@ def main():
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--question-runs', type=int, help='a read-only question workload for requests with this many runs')
     p.add_argument('--browser', type=Path, help='with --question-runs or --record: OCI layout of the tab-teleport guest image, run as the browser service')
-    p.add_argument('--wg-endpoint', help='with --browser: IP:PORT of the WireGuard endpoint, the browser service\'s only egress')
+    p.add_argument('--wg-endpoint', help='with --browser: IP:PORT of the WireGuard endpoint, the browser service\'s only egress, or "home" for tcp 80 and 443 anywhere through the Mac\'s own line')
     p.add_argument('--record', action='store_true', help='with --browser: a record workload, whose artifacts are recording-enc, verdict and attestation')
     p.set_defaults(func=workload)
     args = parser.parse_args()

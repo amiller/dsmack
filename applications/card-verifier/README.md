@@ -32,6 +32,12 @@ or a field is unknown. A view's expectation that gives `bound_block_min` must al
 In a browser or node, `verifyCard(load, { rpcs, expect })` from `verify.mjs` returns the same, with `load(name)`
 returning a card file's bytes.
 
+For agents, `deploy.sh` runs `node agent.mjs cards <out> <site> <commit>`, which writes for each card `c/<id>.html` (the
+claim in one line, the pinned commits, the disclosed lines, the command, what is and is not proven; it verifies on load),
+`c/<id>.json` (the same for a program, `dsmack.card-summary/1`, with `verify.command`: the verifier fetched from GitHub
+at the deployed commit, run on the bundle with `--expect c/<id>.expect.json`) and `c/index.json`. `llms.txt` and
+`AGENTS.md` at the site root say how to check a card. `--expect` also takes an https URL.
+
 Another site can show a card's result in one line, linked to the full report:
 
     <script type="module" src="https://dsmack-verify.socrates1024.workers.dev/embed.mjs"></script>

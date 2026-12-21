@@ -6,6 +6,10 @@
   Access-Control-Allow-Origin: *
 /embed.mjs
   Access-Control-Allow-Origin: *
+/c/*
+  Access-Control-Allow-Origin: *
+/llms.txt
+  Access-Control-Allow-Origin: *
 /cards/*
   Access-Control-Allow-Origin: *
 /*

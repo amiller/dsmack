@@ -585,6 +585,7 @@ function unchecked({ card, request, verdict, runs, inputs }, ctx) {
       request.agent.cli === "codex" ? { text: `What the agent saw beyond its transcripts. Across the runs it ran ${[...new Set(runs.flatMap((r) => r.calls.map((c) => `${c.name} ${c.args}`)))].join("; ") || "no commands"}. Whatever the answer depends on outside that, the agent assumed.` } :
       { text: `What the agent saw beyond its transcripts. Across the runs it opened ${reads.length ? reads.join(", ") : "no files"}${"tab" in request ? "" : ` (${reads.length} of ${"recording" in request ? verdict.staged.length + " staged" : inputs.length} inputs)`} and ran ${other.join("; ") || "nothing else"}. Whatever the answer depends on outside that, the agent assumed.` },
     ]),
+    ...("recording" in request ? [{ text: "Whose account the pages show. The record run's tab reached the browser service as a private input; the card names each page's origin, and the staged lines say only what they say." }] : []),
     ...("recording" in request ? [{ text: "Which files of the recording were left out of the view. The holder of the recording key chose what to stage; the verdict names the staged files, and the unstaged ones are known only by C." }] : []),
     ...("tab" in request ? [{ text: `What served the pages the agent visited. ${card.source.note ? `The card maker says: ${card.source.note} (not checked)` : "The card does not say."}`, href: card.source.made_by }] : []),
     ...(request.tab === true ? [{ text: "Which tab the browser held. It reached the browser service as a private input, which neither the request nor the attestation commits to; the manifest shows which service received it and where that service could connect." }] : []),
@@ -669,9 +670,10 @@ Start from those two lists. For each trusted item, say what a dishonest party in
 if (globalThis.process?.argv?.[1] && import.meta.url === (await import("node:url")).pathToFileURL(process.argv[1]).href) {
   const { readFile } = await import("node:fs/promises"), { join } = await import("node:path");
   const [dir, ...rest] = process.argv.slice(2);
-  must(dir, "usage: node verify.mjs <card-dir | card.tar | https://…/card.tar> [--rpc URL]... [--expect expect.json] [--json] (each --rpc is added to the built-in RPCs)");
+  must(dir, "usage: node verify.mjs <card-dir | card.tar | https://…/card.tar> [--rpc URL]... [--expect expect.json | https://…/expect.json] [--json] (each --rpc is added to the built-in RPCs)");
   const flag = (k) => rest.flatMap((x, i) => rest[i - 1] === k ? [x] : []);
-  const expect = flag("--expect").length ? JSON.parse(await readFile(flag("--expect")[0], "utf8")) : undefined;
+  const fetchText = async (u) => { const r = await fetch(u); must(r.ok, `${u}: HTTP ${r.status}`); return r.text(); };
+  const e = flag("--expect")[0], expect = e && JSON.parse(/^https?:\/\//.test(e) ? await fetchText(e) : await readFile(e, "utf8"));
   // A directory, or a bundle (.tar) as a file or an http(s) URL.
   const url = /^https?:\/\//.test(dir), get = async () => { const r = await fetch(dir); must(r.ok, `${dir}: HTTP ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
   const files = dir.endsWith(".tar") ? unpack(url ? await get() : new Uint8Array(await readFile(dir))) : null;

@@ -24,7 +24,8 @@ const get = async (u) => { const r = await fetch(u); must(r.ok, `${u}: HTTP ${r.
 const summary = await (await get(`${site}/c/${id}.json`)).json(), siteExpect = await (await get(`${site}/c/${id}.expect.json`)).json();
 const files = unpack(new Uint8Array(await (await get(`${site}/cards/${id}.tar`)).arrayBuffer()));
 const request = JSON.parse(new TextDecoder().decode(files.get("request.json")));
-// A review card's sentence comes from its attested question, so a site cannot put a different item or key in it.
+// The last line's sentence comes from the attested question and answer (a review card's names its item and key), so a site
+// cannot put other words after VERIFIED; the page's headline is quoted as the site's.
 const review = reviewOf(request.prompt ?? "");
 must(!challenge || review, "this card names no key, so there is nothing to sign");
 const expect = review ? { ...siteExpect, prompt: question(review.item, review.key), answer: "yes", origin: "https://www.amazon.com" } : siteExpect;
@@ -34,12 +35,12 @@ const signedOk = challenge ? holds(review.key, challenge, sig) : null;
 if (rest.includes("--report")) console.log(text(r), "\n");
 console.log(`Card: ${site}/c/${id}`);
 if (request.answers) console.log(`Question the model was asked: ${request.prompt}`, `\nIts answer: ${r.verdict.answer} (${r.verdict.run_answers?.filter((a) => a === r.verdict.answer).length} of ${request.runs} runs)`);
-console.log(`Card check: ${headline(r)}.`);
-if (review && !challenge) console.log(`Not shown: that whoever sent you this link holds the key. Anyone with the link can show this card. Ask them to sign a phrase you choose (sign <private.pem> "<phrase>") and rerun with --challenge "<phrase>" --sig <signature>.`);
+console.log(`Card check: ${r.result === "pass" ? `all ${r.counts.passed} checks passed` : headline(r)}.`);
+if (review && !challenge) console.log(`Not shown: that whoever sent you this link holds the key. Anyone with the link can show this card. To check that they hold it, send them a phrase you choose, have them sign it (the card page shows the command), and rerun this command with --challenge "<phrase>" --sig <signature>.`);
 if (challenge) console.log(signedOk ? `Signature: the key ed25519:${review.key} signed "${challenge}".` : `Signature: INVALID. The signature does not match the card's key ed25519:${review.key} and the phrase "${challenge}".`);
 
 const said = review ? `the holder of key ed25519:${review.key.slice(0, 8)}… bought "${review.item}" on Amazon and has not reviewed it yet${signedOk ? `, and the presenter holds that key (signed "${challenge}")` : ""}.`
-  : `${summary.statement.replace(/\.$/, "")}${request.answers ? ` (the card answers "${r.verdict.answer}" to the question above)` : ""}.`;
+  : `${request.answers ? `the model answered "${r.verdict.answer}" to the question printed above` : `the recording of ${r.verdict.recording.snapshots.length} page(s) from ${[...new Set(r.verdict.recording.snapshots.map((x) => x.origin))].join(", ")} was sealed after block ${request.bound_block?.number}`} (the card's page sums it up as "${summary.statement}").`;
 const result = signedOk === false || r.result === "fail" ? "fail" : r.result;
 const receipt = `receipt: block ${r.latest ?? "not read"}`;
 console.log(result === "pass" ? `VERIFIED: ${said} ${receipt}`

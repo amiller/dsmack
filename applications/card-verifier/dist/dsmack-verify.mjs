@@ -941,10 +941,10 @@ if (rest.includes("--report")) console.log(text(r), "\n");
 console.log(`Card: ${site}/c/${id}`);
 if (request.answers) console.log(`Question the model was asked: ${request.prompt}`, `
 Its answer: ${r.verdict.answer} (${r.verdict.run_answers?.filter((a) => a === r.verdict.answer).length} of ${request.runs} runs)`);
-console.log(`Card check: ${headline(r)}.`);
-if (review && !challenge) console.log(`Not shown: that whoever sent you this link holds the key. Anyone with the link can show this card. Ask them to sign a phrase you choose (sign <private.pem> "<phrase>") and rerun with --challenge "<phrase>" --sig <signature>.`);
+console.log(`Card check: ${r.result === "pass" ? `all ${r.counts.passed} checks passed` : headline(r)}.`);
+if (review && !challenge) console.log(`Not shown: that whoever sent you this link holds the key. Anyone with the link can show this card. To check that they hold it, send them a phrase you choose, have them sign it (the card page shows the command), and rerun this command with --challenge "<phrase>" --sig <signature>.`);
 if (challenge) console.log(signedOk ? `Signature: the key ed25519:${review.key} signed "${challenge}".` : `Signature: INVALID. The signature does not match the card's key ed25519:${review.key} and the phrase "${challenge}".`);
-var said = review ? `the holder of key ed25519:${review.key.slice(0, 8)}\u2026 bought "${review.item}" on Amazon and has not reviewed it yet${signedOk ? `, and the presenter holds that key (signed "${challenge}")` : ""}.` : `${summary.statement.replace(/\.$/, "")}${request.answers ? ` (the card answers "${r.verdict.answer}" to the question above)` : ""}.`;
+var said = review ? `the holder of key ed25519:${review.key.slice(0, 8)}\u2026 bought "${review.item}" on Amazon and has not reviewed it yet${signedOk ? `, and the presenter holds that key (signed "${challenge}")` : ""}.` : `${request.answers ? `the model answered "${r.verdict.answer}" to the question printed above` : `the recording of ${r.verdict.recording.snapshots.length} page(s) from ${[...new Set(r.verdict.recording.snapshots.map((x) => x.origin))].join(", ")} was sealed after block ${request.bound_block?.number}`} (the card's page sums it up as "${summary.statement}").`;
 var result = signedOk === false || r.result === "fail" ? "fail" : r.result;
 var receipt = `receipt: block ${r.latest ?? "not read"}`;
 console.log(result === "pass" ? `VERIFIED: ${said} ${receipt}` : result === "fail" ? `FAILED: ${signedOk === false ? "the signature does not match the card's key" : headline(r).replace(/^FAILED at/, "the card failed at")}. Do not accept this card. ${receipt}` : `NOT CHECKED: ${headline(r).replace(/^NOT VERIFIED: /, "")}; run the command again. ${receipt}`);

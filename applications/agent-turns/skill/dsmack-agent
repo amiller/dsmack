@@ -40,7 +40,7 @@ MAX_INPUTS = 640 << 10
 MAC = os.environ.get('DSMACK_MAC_HOST')
 # The request binds the latest block of the chain holding the registries, so the attestation shows the turn ran after it.
 BASE_SEPOLIA_RPC = 'https://base-sepolia-rpc.publicnode.com'
-# A card's evidence block is the newest block both of the verifier's built-in RPCs have (RPCS in card-verifier/verify.mjs).
+# A proof's evidence block is the newest block both of the verifier's built-in RPCs have (RPCS in dsmack-verify/verify.mjs).
 RPCS = ('https://sepolia.base.org', 'https://base-sepolia.rpc.sentio.xyz')
 CHAIN = {'id': 84532, 'attest': '0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e', 'canary': '0x95afFDb230772F350dF71d1DF5597FCC69a690D3'}
 # On the Mac, each workload's dir holds runner/ (DsmackRunner.app, enrollment/, runtime/ with the disk templates and
@@ -51,7 +51,7 @@ CHAIN = {'id': 84532, 'attest': '0x04f57D219B1CEaE7f000C2a3360Ce49CffF3162e', 'c
 # 'record' for a record turn (--record --browser, same endpoint) and 'view' for a 3-run view (--question-runs 3), both
 # on agent image sha256:5753555b…, whose find.py checks staged line ranges; the record's browser image is
 # sha256:74bbde3c…, whose bridge seals each page's lines.json and salts.json. The record and view workloads before line
-# ranges (agent image sha256:ada98efe…, browser sha256:e68aaf48…) stay for the cards made on them. The view is on agent
+# ranges (agent image sha256:ada98efe…, browser sha256:e68aaf48…) stay for the proofs made on them. The view is on agent
 # image sha256:9b4378dc…, whose find.py also admits a citation of text.txt at a line inside a staged range; the first
 # line-range view workload (agent image sha256:5753555b…) stays as 'view-lines-1218'. The view is now on agent image
 # sha256:a762066d… (find.py at 1e5ba8c: 16-byte salts, fixed settings); the one before it (9b4378dc…) stays as 'view-lines-1219'.
@@ -302,7 +302,7 @@ def recording(record):
     return c, files
 
 
-# Card files that carry no page text (the attestation and launch evidence are binary, the manifest is the workload's),
+# Proof files that carry no page text (the attestation and launch evidence are binary, the manifest is the workload's),
 # and images, which leak_hits does not read.
 UNSCANNED = ('attestation', 'launch-assertion.cbor', 'launch-client-data.bin', 'compose-manifest.bin')
 IMAGES = ('.jpg', '.png')
@@ -325,12 +325,12 @@ def decodings(body):
     return out
 
 
-def leak_hits(card, files, staged):
+def leak_hits(proof, files, staged):
     """Each line of the recording `files` of 3 or more characters that is not in `staged` ({(page, line number)}) and
     not the text of a staged line, and each page's URL (and, if it has a path, the URL without its scheme), found in a
-    text file of `card` ({name: bytes}) as it is or escaped (decodings). A line under 8 characters matches only between
-    non-word characters. Returns the hits as (card file, first offset in its decoded text, times, label), the number of
-    needles, and the card files not scanned: the binary evidence (UNSCANNED) and images."""
+    text file of `proof` ({name: bytes}) as it is or escaped (decodings). A line under 8 characters matches only between
+    non-word characters. Returns the hits as (proof file, first offset in its decoded text, times, label), the number of
+    needles, and the proof files not scanned: the binary evidence (UNSCANNED) and images."""
     pages = {n.split('/')[0]: files[n].decode().split('\n') for n in files if n.endswith('/text.txt')}
     shown = {plain(pages[page][n - 1]) for page, n in staged}
     needles = {}
@@ -343,9 +343,9 @@ def leak_hits(card, files, staged):
             u = urllib.parse.urlsplit(json.loads(files[n])['url'])
             for url in [u.geturl()] + ([u.netloc + u.path + ('?' + u.query if u.query else '')] if u.path.strip('/') or u.query else []):
                 needles.setdefault(plain(url), f'{n.split("/")[0]}/page.json url')
-    skipped = sorted(n for n in card if n.split('/')[-1] in UNSCANNED or n.endswith(IMAGES))
+    skipped = sorted(n for n in proof if n.split('/')[-1] in UNSCANNED or n.endswith(IMAGES))
     hits = []
-    for name, body in card.items():
+    for name, body in proof.items():
         if name in skipped:
             continue
         forms = decodings(body)
@@ -366,29 +366,29 @@ def staged_lines(patterns, files):
             | {(n.split('/')[0], i) for n in whole for i in range(1, files[n].count(b'\n') + 2)})
 
 
-def leak_report(card, record):
-    """Search every file of a view's card ({name: bytes}) for each line of the recording of the record turn in `record`
-    that the view did not stage and for each page's URL (leak_hits). Prints the card file, offset and page line of each
+def leak_report(proof, record):
+    """Search every file of a view's proof ({name: bytes}) for each line of the recording of the record turn in `record`
+    that the view did not stage and for each page's URL (leak_hits). Prints the proof file, offset and page line of each
     hit, never its text, and the files not scanned; returns the number of hits."""
     c, files = recording(record)
-    find.require(json.loads(card['request.json'])['recording']['C'] == c, 'the card is not a view of this recording')
-    hits, needles, skipped = leak_hits(card, files, staged_lines(json.loads(card['verdict'])['staged'], files))
+    find.require(json.loads(proof['request.json'])['recording']['C'] == c, 'the proof is not a view of this recording')
+    hits, needles, skipped = leak_hits(proof, files, staged_lines(json.loads(proof['verdict'])['staged'], files))
     for name, offset, times, label in hits:
         print(f'{name} offset {offset} ({times} times): {label}')
     for name in skipped:
         print(f'{name}: not scanned ({"an image" if name.endswith(IMAGES) else "binary evidence"})')
-    print(f'leak: {len(hits)} hits of {needles} unstaged lines and URLs in {len(card) - len(skipped)} card files', file=sys.stderr)
+    print(f'leak: {len(hits)} hits of {needles} unstaged lines and URLs in {len(proof) - len(skipped)} proof files', file=sys.stderr)
     return len(hits)
 
 
 def leak(args):
-    """leak_report on a view's card, a directory or bundle; exits 1 on a hit."""
-    if args.card.is_file():
-        with tarfile.open(args.card) as t:
-            card = {m.name: t.extractfile(m).read() for m in t.getmembers() if m.isfile()}
+    """leak_report on a view's proof, a directory or bundle; exits 1 on a hit."""
+    if args.proof.is_file():
+        with tarfile.open(args.proof) as t:
+            proof = {m.name: t.extractfile(m).read() for m in t.getmembers() if m.isfile()}
     else:
-        card = {str(p.relative_to(args.card)): p.read_bytes() for p in sorted(args.card.rglob('*')) if p.is_file()}
-    sys.exit(leak_report(card, args.against.resolve()) > 0)
+        proof = {str(p.relative_to(args.proof)): p.read_bytes() for p in sorted(args.proof.rglob('*')) if p.is_file()}
+    sys.exit(leak_report(proof, args.against.resolve()) > 0)
 
 
 def view_tree(record, patterns):
@@ -433,14 +433,14 @@ def evidence_block():
 
 
 def card_files(out, source):
-    """The card of the turn in OUT (card-verifier/README.md), as {name: bytes}. A view's holds its record's card in
+    """The proof of the turn in OUT (dsmack-verify/README.md), as {name: bytes}. A view's holds its record's proof in
     record/, from OUT/record, which run --view links to the record's OUT."""
     manifest = find.file_sha(out/'out/compose-manifest.bin')
     find.require(manifest in [m for _, m, _ in WORKLOADS.values()], f'manifest {manifest} is none of WORKLOADS')
-    card = {'card': 'dsmack.agent-check/2', 'source': source, 'pins': {'runner_cdhash': CDHASH, 'os_image': OS_IMAGE, 'manifest': manifest},
+    proof = {'card': 'dsmack.agent-check/2', 'source': source, 'pins': {'runner_cdhash': CDHASH, 'os_image': OS_IMAGE, 'manifest': manifest},
             'chain': CHAIN, 'evidence_block': evidence_block()}
     inputs = sorted(p for p in (out/'inputs').rglob('*') if p.is_file()) if (out/'inputs').exists() else []
-    files = {'card.json': json.dumps(card, indent=2).encode() + b'\n', 'request.json': (out/'request.json').read_bytes(),
+    files = {'card.json': json.dumps(proof, indent=2).encode() + b'\n', 'request.json': (out/'request.json').read_bytes(),
              # report_data binds the transcripts and the dashcam head, not run-N-verdict or run-N-stderr, which stay out.
              **{n: (out/'artifacts'/n).read_bytes() for n in ['verdict', 'attestation'] + sorted(p.name for p in (out/'artifacts').glob('run-*-transcript'))
                 + [n for n in ('dashcam-chain', 'dashcam-head') if (out/'artifacts'/n).exists()]},
@@ -454,7 +454,7 @@ def card_files(out, source):
     return files
 
 
-def card(args):
+def proof(args):
     """Write OUT/card/, and with --tar the bundle OUT/card.tar that the verifier page opens. For a view, then run
     leak_report on the bundle's files against OUT/record; returns its number of hits."""
     out = args.out.resolve()
@@ -493,7 +493,7 @@ def run(args):
         staged, digest, question['recording'] = view_tree(args.view.resolve(), args.stage.split(',') if args.stage else [])
         tree, kind = tar(staged, format=tarfile.USTAR_FORMAT), 'view'
         (out/'record').symlink_to(args.view.resolve())
-        # What the view saw, but the index, goes in its card.
+        # What the view saw, but the index, goes in its proof.
         for name, body in staged.items():
             if name != 'index':
                 (out/'inputs'/name).parent.mkdir(parents=True, exist_ok=True)
@@ -517,7 +517,7 @@ def run(args):
         verdict = json.loads((out/'artifacts/verdict').read_bytes())
         find.require(find.file_sha(out/'artifacts/recording-enc') == verdict['recording']['sha256'], 'recording-enc is not the verdict\'s')
     if args.answers or args.record:
-        card(args)
+        proof(args)
         return print((out/'artifacts'/'verdict').read_text())
     patch = out/'artifacts'/'patch'
     subprocess.run(['git', '-C', str(args.repo), 'apply', '--check', str(patch)], check=True)
@@ -538,7 +538,7 @@ def main():
                    'the record turn in RECORD_OUT, decrypted here and staged on the Mac for the one run; give --tools Read,Grep,Glob')
     p.add_argument('--stage', help='with --view: comma-separated globs of the recording files the view sees whole (default '
                    'all), such as \'*/text.txt\', and line ranges of a page\'s text, such as \'002/text.txt:14-22\'; the '
-                   'verdict names them, and the card holds them')
+                   'verdict names them, and the proof holds them')
     p.add_argument('--prompt', required=True)
     p.add_argument('--out', type=Path, required=True, help='new local directory for the request and artifacts')
     p.add_argument('--tools', default='Read,Grep,Glob,Edit,Write')
@@ -549,20 +549,20 @@ def main():
     p.add_argument('--answers', help='comma-separated answer enum; makes a read-only question turn instead of an edit')
     p.add_argument('--runs', type=int, help=f'default 1, or {CODEX_RUNS} with --agent codex')
     p.add_argument('--aggregate', default='unanimous', choices=['unanimous', 'majority'])
-    p.add_argument('--made-by', help='a link the card names as the origin of what the agent read (card.json source; not checked)')
-    p.add_argument('--note', help='the card maker\'s note on it (card.json source; not checked)')
-    p.add_argument('--tar', action='store_true', help='also write the card bundle OUT/card.tar')
+    p.add_argument('--made-by', help='a link the proof names as the origin of what the agent read (card.json source; not checked)')
+    p.add_argument('--note', help='the proof maker\'s note on it (card.json source; not checked)')
+    p.add_argument('--tar', action='store_true', help='also write the proof bundle OUT/card.tar')
     p.add_argument('--count-reroutes', action='store_true',
                    help='with --agent codex: count reroutes and served-model mismatches in the verdict instead of failing the run')
     p.set_defaults(func=run)
-    p = sub.add_parser('card', help='write OUT/card/, the verifier\'s card of a question, record or view turn')
+    p = sub.add_parser('proof', help='write OUT/card/, the verifier\'s proof of a question, record or view turn')
     p.add_argument('out', type=Path, metavar='OUT')
-    p.add_argument('--made-by', help='a link the card names as the origin of what the agent read (not checked)')
-    p.add_argument('--note', help='the card maker\'s note on it (not checked)')
-    p.add_argument('--tar', action='store_true', help='also write the card bundle OUT/card.tar')
-    p.set_defaults(func=lambda a: sys.exit(card(a) > 0))
-    p = sub.add_parser('leak', help='search a view\'s card for recorded page lines and URLs it did not stage')
-    p.add_argument('card', type=Path, metavar='CARD', help='a card directory or bundle')
+    p.add_argument('--made-by', help='a link the proof names as the origin of what the agent read (not checked)')
+    p.add_argument('--note', help='the proof maker\'s note on it (not checked)')
+    p.add_argument('--tar', action='store_true', help='also write the proof bundle OUT/card.tar')
+    p.set_defaults(func=lambda a: sys.exit(proof(a) > 0))
+    p = sub.add_parser('leak', help='search a view\'s proof for recorded page lines and URLs it did not stage')
+    p.add_argument('proof', type=Path, metavar='PROOF', help='a proof directory or bundle')
     p.add_argument('--against', type=Path, required=True, metavar='RECORD_OUT', help='the record turn\'s OUT')
     p.set_defaults(func=leak)
     p = sub.add_parser('studio', help='serve on 127.0.0.1 a page for making views of the recordings under DIR')

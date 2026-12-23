@@ -1,8 +1,0 @@
-{
-  "decision": "Test card: no decision rests on it; it runs on a fixed test site inside the guest image",
-  "headline": "Test card: one revealed line shows user 'alice' logged in",
-  "maker_says": "A view can answer from a single revealed line.",
-  "fooled_by": [
-    "Nothing here concerns a real person or account, so do not rely on it for anything."
-  ]
-}

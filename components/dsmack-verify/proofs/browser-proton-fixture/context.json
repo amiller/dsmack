@@ -1,0 +1,8 @@
+{
+  "decision": "Test proof: no decision rests on it; it runs on a fixed test site inside the guest image",
+  "headline": "Test proof: a copied login showed user 'alice' through a VPN exit",
+  "maker_says": "A signed-in tab still worked when the attested browser's traffic left through Proton VPN.",
+  "fooled_by": [
+    "Nothing here concerns a real person or account, so do not rely on it for anything."
+  ]
+}

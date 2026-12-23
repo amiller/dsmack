@@ -17,7 +17,7 @@ LINES = ['Plan: Ultra', 'Balance', '$9,312', 'Account 4417-1234-5678-9012 Jane Q
 RECORDING = {'001/text.txt': '\n'.join(LINES).encode(), '001/page.json': json.dumps({'url': 'https://bank.example/acct?token=SECRET'}).encode()}
 
 
-# Unstaged recorded text written into a card in the forms a transcript or a maker's note can carry it.
+# Unstaged recorded text written into a proof in the forms a transcript or a maker's note can carry it.
 @pytest.mark.parametrize('body', [
     b'balance: $9,312.', b'Account  4417-1234-5678-9012\n Jane Q Doe', 'Cafe\u0301 Sen\u0303or U\u0308ni\u0308code name'.encode(),
     b'Caf\\u00E9 Se\\u00F1or \\u00DCn\\u00EFcode name', json.dumps(json.dumps(LINES[5])).encode(), b'He said &quot;hi&quot; \\ there ok',
@@ -28,9 +28,9 @@ def test_unstaged_text_found(body):
 
 
 def test_staged_and_binary_files_not_flagged():
-    card = {'run-1-transcript': b'Plan: Ultra', 'attestation': LINES[3].encode(), 'inputs/files/001/screen.jpg': LINES[3].encode(),
+    proof = {'run-1-transcript': b'Plan: Ultra', 'attestation': LINES[3].encode(), 'inputs/files/001/screen.jpg': LINES[3].encode(),
             'request.json': b'"0x9312ab"'}
-    hits, _, skipped = skill.leak_hits(card, RECORDING, skill.staged_lines(['001/text.txt:1-1'], RECORDING))
+    hits, _, skipped = skill.leak_hits(proof, RECORDING, skill.staged_lines(['001/text.txt:1-1'], RECORDING))
     assert (hits, skipped) == ([], ['attestation', 'inputs/files/001/screen.jpg'])
 
 

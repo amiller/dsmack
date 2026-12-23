@@ -156,7 +156,7 @@ sentinel container; `find.py` reads it from `GET /<token>/dashcam`, closes a
 copy as `dashcam-chain`, and `report_data` binds its head. Of each call the chain
 keeps the path, status, requested model, `response.model` and `openai-model`
 headers; request headers, prompts, output, usage and the account's plan, usage
-window and credit headers are not recorded, so the chain can go on a card.
+window and credit headers are not recorded, so the chain can go on a proof.
 
 This is #103's route: the credential proxy is part of the application's measured
 compose, so the base image carries no provider code and needs no change for it.
@@ -183,7 +183,7 @@ DsmackRunner, enrolled on the mini), base `OS_IMAGE` `8783a3be…` (the Layover
 guests' base), and per workload in `WORKLOADS` its Mac dir and the manifest and
 workload sha256 that `mac.py workload` prints.
 
-### Run a Codex card
+### Run a Codex proof
 
 The Codex workload is installed on the mini in `~/dsmack-agent-turns-codex-20261219-models`
 (image `sha256:3806b3ea…`, `runner` linked to `~/dsmack-agent-turns-20261121/runner`),
@@ -207,7 +207,7 @@ python3 applications/agent-turns/skill/dsmack-agent run --agent codex --repo <ch
 ```
 
 `run` prints the verdict; `<new dir>/turn.json` has the checked turn with
-`models`, each call's requested and served model. For a refusal card pass
+`models`, each call's requested and served model. For a refusal proof pass
 `--count-reroutes`, and the verdict's `reroutes` and `mismatches` count them.
 
 ### Build (once per image, on the operator host)
@@ -272,10 +272,10 @@ $M workload --agent claude --image image-b --base base-8783a3be --question-runs 
 installed in `~/dsmack-agent-browser-proton-20261218` like the question workload. The base is
 8783a3be because its validator knows `network.service_egress` and the `/run/dsmack` mount.
 
-A claude.ai card, from the repo root on the laptop, with the billing page open in Chrome:
+A claude.ai proof, from the repo root on the laptop, with the billing page open in Chrome:
 
 ```sh
-python3 applications/tab-teleport/sender/teleport.py --browser chrome --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude.json'
+python3 components/tab-teleport/sender/teleport.py --browser chrome --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude.json'
 DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --tab-secret claude --prompt 'Which plan is paid this month?' --answers 'Pro,Max 5x,Max 20x,Team,Enterprise,none,unclear' --runs 3 --tools 'Read,Bash(tt:*)' --out local-data/claude-billing-card-1
 ```
 
@@ -305,33 +305,33 @@ turn, answers a question over some of it later. One recording serves any number 
   `index` hashes to C, each staged file is in it, each `lines.json` is in it and each staged line hashes with its
   salt to its entry, removes `index` and `lines/`, writes each range's lines alone as `files/NNN/text.txt:A-B`, and
   runs the agent in `files/`. The verdict adds `staged`, the files and ranges the view saw. The view's transcripts
-  hold every file the agent read, so `--stage` decides what a view's card shows; staging line ranges keeps the rest
-  of each page out of it. The staged inputs, but the index, are kept in `OUT/inputs` for the card, and `OUT/record`
+  hold every file the agent read, so `--stage` decides what a view's proof shows; staging line ranges keeps the rest
+  of each page out of it. The staged inputs, but the index, are kept in `OUT/inputs` for the proof, and `OUT/record`
   links to RECORD_OUT.
 
-Every question, record or view run ends by writing `OUT/card/`, the card the verifier
-([card-verifier](../card-verifier/README.md)) reads; `card OUT [--made-by URL] [--note TEXT] [--tar]` writes it again
+Every question, record or view run ends by writing `OUT/card/`, the proof the verifier
+([dsmack-verify](../../components/dsmack-verify/README.md)) reads; `proof OUT [--made-by URL] [--note TEXT] [--tar]` writes it again
 with the maker's source link and note, and `--tar` also writes the bundle `OUT/card.tar`. The pins are the skill's
 runner and base image and the run's manifest, and the evidence block is the newest block both of the verifier's RPCs
-have. A view's card holds its record's in `record/`. `leak CARD --against RECORD_OUT` decrypts the recording in
-memory and searches every text file of a view's card (directory or bundle) for each recorded page line of 3 or more
+have. A view's proof holds its record's in `record/`. `leak PROOF --against RECORD_OUT` decrypts the recording in
+memory and searches every text file of a view's proof (directory or bundle) for each recorded page line of 3 or more
 characters that the view did not stage, and for each page's URL, also through whitespace, Unicode normal form, JSON
 escapes, HTML entities and %-escapes (a line under 8 characters only as a whole word); it prints the file, offset and
 page line of each hit, never the text, lists the files it did not scan (binary evidence, images), and exits 1 on a
-hit. `card` runs it on each view card it writes.
+hit. `proof` runs it on each view proof it writes.
 
 `find.py` takes only the agent settings `{"disableAllHooks": true}` (Claude Code) and `{"web_search": "disabled"}`
 (Codex, whose sentinel provider config is applied after them), and only 16-byte salts for staged lines. Of the
-pinned workloads only the view workload d9028a09 has this `find.py`; the verifier checks both on every card.
+pinned workloads only the view workload d9028a09 has this `find.py`; the verifier checks both on every proof.
 
 `studio DIR [--port N]` serves the same steps as a page on 127.0.0.1, at a URL with a random token that it prints. It
-lists the record turns' OUT dirs under DIR with each record card's verifier result and their views. Opening a
+lists the record turns' OUT dirs under DIR with each record proof's verifier result and their views. Opening a
 recording decrypts it in the studio process and shows each page's numbered lines beside its screenshot; the maker
 drags over lines to stage ranges (or stages a page's whole text or screenshot), writes the question and answers, and
 the page shows the bytes the view would carry from the recording and `leak`'s scan of them, of the question and of
-the record card. Run starts `run --view` into a new OUT under DIR, and the finished card opens in the card verifier's
-own page; Write bundle runs `card OUT --tar`. The recording's text goes only to the page; the studio writes nothing
-but what `run` and `card` write.
+the record proof. Run starts `run --view` into a new OUT under DIR, and the finished proof opens in the proof verifier's
+own page; Write bundle runs `proof OUT --tar`. The recording's text goes only to the page; the studio writes nothing
+but what `run` and `proof` write.
 
 The view's inputs travel as private env values, so the staged files must stay under about 550 KiB gzipped; stage
 the text files (`--stage '*/text.txt,*/page.json'`) when the screenshots do not fit.
@@ -342,11 +342,11 @@ Build both workloads from the browser build above with `$M workload --agent clau
 `~/dsmack-agent-view-salt-20261219` with `runner` linked as above (the view before 16-byte salts and fixed settings
 stays in `~/dsmack-agent-view-lines-20261219`, the first line-range view workload in
 `~/dsmack-agent-view-lines-20261218`, and the whole-file workloads before line ranges in
-`~/dsmack-agent-record-20261218` and `~/dsmack-agent-view-20261218`, for their cards). A view may cite a page staged
+`~/dsmack-agent-record-20261218` and `~/dsmack-agent-view-20261218`, for their proofs). A view may cite a page staged
 as `text.txt:A-B` either as that file, at its own line numbers, or as `text.txt` at a page line inside a staged range.
 
 ```sh
-python3 applications/tab-teleport/sender/teleport.py --browser chrome --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude-rec.json'
+python3 components/tab-teleport/sender/teleport.py --browser chrome --domain claude.ai --url https://claude.ai/settings/billing --emit | ssh mini-mesh 'umask 077; cat > ~/.dsmack/private-inputs/tab-claude-rec.json'
 DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --record claude-rec --tools 'Bash(tt:*)' \
   --prompt 'The browser starts on https://claude.ai/settings/billing. Run `tt snap` there, then `tt scroll 10` and `tt snap` once more for the invoice list. Then `tt open https://claude.ai/settings/account` and `tt snap`. Do nothing else and do not leave claude.ai.' --out local-data/claude-record-1
 DSMACK_MAC_HOST=mini-mesh python3 applications/agent-turns/skill/dsmack-agent run --view local-data/claude-record-1 --stage '*/text.txt' \

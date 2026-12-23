@@ -29,6 +29,10 @@ verify the app behind a signed message.
   guest on a Mac, with model calls encrypted from the browser to a NEAR TEE
   model. Live on Base Sepolia testnet at
   [pod.dstack.soc1024.com/private-agent](https://pod.dstack.soc1024.com/private-agent/).
+- **Browser proofs:** a signed-in browser tab moves into an attested guest on
+  your Mac, and a link anyone can check shows a few lines of what the account
+  showed, such as one Amazon purchase, and nothing else. See
+  [applications/browser-proofs](applications/browser-proofs/README.md).
 
 The repository includes verifiers written in Solidity, a zero-knowledge proof
 implementation, and DsmackRunner—a signed macOS app that runs workloads inside a
@@ -63,6 +67,9 @@ verification and cleanup.
 | [`applications/relay-broker/`](applications/relay-broker/README.md) | Grants, inference credit, payments and native libp2p forwarding |
 | [`applications/browser-p2p/`](applications/browser-p2p/README.md) | Mac-owned quick tunnel and static browser peer |
 | [`applications/payments/`](applications/payments/README.md) | Base Sepolia allowance, metering and settlement loop |
+| [`applications/browser-proofs/`](applications/browser-proofs/README.md) | Proofs of what a signed-in account showed; the Amazon purchase example |
+| [`components/dsmack-verify/`](components/dsmack-verify/README.md) | Verifier for agent-turn proofs: one command, a web page, and the proof site |
+| [`components/tab-teleport/`](components/tab-teleport/README.md) | Moves a signed-in tab from your browser into the attested guest |
 | [`app-attest/`](app-attest/README.md) | App Attest verification in Solidity and a Noir proof circuit |
 | [`contracts/`](contracts/DEPLOY.md) | Approved-code and App Attest key registries; bounty escrow in `work-escrow/` |
 | [`runner-vm/`](runner-vm/README.md) | Signed macOS app and its libkrun/Apple Hypervisor backend |

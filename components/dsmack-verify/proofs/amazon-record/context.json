@@ -1,0 +1,9 @@
+{
+  "decision": "Example proof: no decision rests on it alone; Amazon view proofs reveal lines from this recording",
+  "headline": "One amazon.com page was recorded and sealed on Dec 21, 2026",
+  "story": "This is the recording that the Amazon view proofs take their lines from. Its maker recorded one page of their own Amazon account in a browser on an attested Mac. The page stays encrypted to the maker's key, and this proof shows only where and when it was recorded.",
+  "maker_says": "I recorded a page of my own Amazon account. The recording stays encrypted to my key; view proofs reveal single lines from it.",
+  "fooled_by": [
+    "The proof reveals nothing from the page and names no account, so it supports no decision about whoever sent it; look for a view proof that reveals lines from it."
+  ]
+}

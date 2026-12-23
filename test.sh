@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 WEB=applications/private-agent-web
 # A test whose module graph reaches an npm:/jsr: specifier, or that calls Deno APIs, runs under deno; the rest under node.
 deno_only() { for f; do grep -q 'Deno\.' "$f" || deno info -q --json "$f" | grep -q '"\(npm\|jsr\):' && echo "$f"; done; true; }
-node_tests() { find applications dstack-compat \( -name node_modules -o -name primary-original -o -path applications/relay-broker -o -path applications/payments -o -path $WEB -o -path applications/operator-fleet/chain.test.mjs \) -prune -o \( -name '*.test.mjs' -o -name '*.test.cjs' -o -name 'test_*.mjs' \) -print; }
+node_tests() { find applications components dstack-compat \( -name node_modules -o -name primary-original -o -path applications/relay-broker -o -path applications/payments -o -path $WEB -o -path applications/operator-fleet/chain.test.mjs \) -prune -o \( -name '*.test.mjs' -o -name '*.test.cjs' -o -name 'test_*.mjs' \) -print; }
 
 deps() {
     for d in applications/{browser-p2p,compute-node,private-agent-web}; do

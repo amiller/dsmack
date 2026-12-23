@@ -1,8 +1,0 @@
-{
-  "decision": "Test card: no decision rests on it; it runs on a fixed test site inside the guest image",
-  "headline": "Test card: a copied login showed user 'alice'",
-  "maker_says": "Moving a signed-in browser tab into the attested browser kept its login.",
-  "fooled_by": [
-    "Nothing here concerns a real person or account, so do not rely on it for anything."
-  ]
-}

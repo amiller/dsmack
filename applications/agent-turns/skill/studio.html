@@ -17,11 +17,11 @@
 <div class="panel"><div class="row"><h3>Staged</h3><button id="clear">Clear</button></div><div id="stage" class="chips"></div><p class="muted">Whole page text discloses every line; the leak check lists matching lines.</p></div>
 <div class="panel"><h2>Question</h2><label>Question<textarea id="prompt"></textarea></label><label>Answers, comma-separated<input id="answers" type="text" autocomplete="off"></label><div id="answer-chips" class="chips"></div><label>Output name<input id="out" type="text" pattern="[A-Za-z0-9_.-]+" autocomplete="off"></label></div>
 <section><h2>This view will disclose</h2><p class="muted">lines.json carries a salted hash of every line of the page, not its text.</p><p id="preview-status" role="status"></p><div id="disclose"></div></section>
-<section><h2>Leak check</h2><div id="hits" aria-live="polite"></div><p class="muted">The scan is the same as <code>dsmack-agent leak</code>, which runs on the finished card.</p></section>
+<section><h2>Leak check</h2><div id="hits" aria-live="polite"></div><p class="muted">The scan is the same as <code>dsmack-agent leak</code>, which runs on the finished proof.</p></section>
 <button id="run" disabled>Run view on attested Mac</button><p class="muted">Three runs. A view takes several minutes.</p>
 </section>
 <section id="run-panel" hidden><h2>Run log</h2><p id="run-status" role="status"></p><pre id="log" tabindex="0" aria-label="Run log"></pre></section>
-<section id="card-panel" hidden><h2 id="card-title">Card</h2><iframe id="card" title="Card verifier"></iframe></section>
+<section id="proof-panel" hidden><h2 id="proof-title">Proof</h2><iframe id="proof" title="Proof verifier"></iframe></section>
 <form id="bundle" class="panel" hidden><h2>Write bundle</h2><p id="bundle-out"></p><label>Made-by link (optional)<input id="made-by" type="url"></label><label>Maker’s note (optional)<textarea id="note"></textarea></label><button id="bundle-button">Write bundle</button><pre id="bundle-status" role="status"></pre></form>
 </main>
 <script type="module">
@@ -39,8 +39,8 @@ let records = [], current, pages = [], busy = false, runOut, bundleOut, previewV
 let verifyQueue = Promise.resolve(), listVersion = 0;
 const answers = () => $('answers').value.split(',').map(s => s.trim()).filter(Boolean);
 function showCard(name, tar = false) {
-  $('card-panel').hidden = false; $('card-title').textContent = 'Card · ' + name;
-  $('card').src = 'verifier/site/?url=' + encodeURIComponent(new URL('out/' + name + (tar ? '/card.tar' : '/card/'), location.href).href);
+  $('proof-panel').hidden = false; $('proof-title').textContent = 'Proof · ' + name;
+  $('proof').src = 'verifier/site/?url=' + encodeURIComponent(new URL('out/' + name + (tar ? '/card.tar' : '/card/'), location.href).href);
 }
 function openBundle(name) { bundleOut = name; $('bundle').reset(); $('bundle-status').textContent = ''; $('bundle-out').textContent = name; $('bundle').hidden = false; }
 async function refresh() {
@@ -53,8 +53,8 @@ async function refresh() {
       const box = el('article'), row = el('div', undefined, 'row'), c = el('code', 'C ' + r.C.slice(0, 16) + '…'); c.title = r.C;
       row.append(el('h3', r.name), button('Open', () => openRecord(r.name))); box.append(row, c, el('p', r.snapshots.length + ' pages', 'muted'));
       for (const s of r.snapshots) box.append(el('p', s.origin + ' · ' + s.time, 'muted'));
-      const status = el('p', r.card ? 'checking…' : 'NOT VERIFIED · No record card', 'muted'); box.append(status);
-      if (r.card) verifyQueue = verifyQueue.then(async () => {
+      const status = el('p', r.proof ? 'checking…' : 'NOT VERIFIED · No record proof', 'muted'); box.append(status);
+      if (r.proof) verifyQueue = verifyQueue.then(async () => {
         if (version !== listVersion) return;
         try {
           const result = await verifyCard(n => response('out/' + r.name + '/card/' + n).then(r => r.arrayBuffer()).then(b => new Uint8Array(b)));
@@ -64,7 +64,7 @@ async function refresh() {
       for (const v of r.views) {
         const view = el('div', undefined, 'view'); view.append(el('strong', v.name), el('p', v.prompt), el('p', 'Answer: ' + (v.answer ?? 'no verdict')));
         view.append(el('p', 'Staged: ' + (v.staged == null ? 'no verdict' : v.staged.join(', ')), 'muted'));
-        if (v.card) view.append(button('Show card', () => { showCard(v.name, v.tar); openBundle(v.name); }));
+        if (v.proof) view.append(button('Show proof', () => { showCard(v.name, v.tar); openBundle(v.name); }));
         box.append(view);
       }
       $('records').append(box);
@@ -149,7 +149,7 @@ async function preview(version) {
     if (!data.hits.length) $('hits').append(el('p', "None of the recording's other " + data.needles + ' lines or page URLs appear in what this view discloses', 'pass'));
     else {
       $('hits').append(el('p', 'Other recording text appears in this view:', 'fail')); const list = el('ul');
-      for (const h of data.hits) { const where = h.file === 'question' ? 'the question or answers text' : h.file.startsWith('record/') ? 'the record card the view card holds' : 'staged files'; list.append(el('li', h.label + ' — ' + where + ' · ' + h.file + ' · offset ' + h.offset + ' · ' + h.times + ' times')); }
+      for (const h of data.hits) { const where = h.file === 'question' ? 'the question or answers text' : h.file.startsWith('record/') ? 'the record proof the view proof holds' : 'staged files'; list.append(el('li', h.label + ' — ' + where + ' · ' + h.file + ' · offset ' + h.offset + ' · ' + h.times + ' times')); }
       $('hits').append(list);
     }
   } catch (e) { if (version === previewVersion) { $('preview-status').textContent = e.message; $('preview-status').className = 'error'; } }
@@ -159,7 +159,7 @@ $('run').onclick = async () => {
   $('run-panel').hidden = false; $('run-status').className = ''; $('run-status').textContent = ''; $('log').textContent = '';
   const out = $('out').value;
   if (!/^[A-Za-z0-9_.-]+$/.test(out) || out === '.' || out === '..') { $('run-status').textContent = 'Use a new output name containing letters, numbers, underscores, dots or hyphens.'; return; }
-  busy = true; updateRun(); $('bundle').hidden = true; $('card-panel').hidden = true;
+  busy = true; updateRun(); $('bundle').hidden = true; $('proof-panel').hidden = true;
   try { const data = await api('run', {...request(), out}); runOut = data.out; $('run-status').textContent = 'Running · ' + runOut; setTimeout(poll, 2000); }
   catch (e) { $('run-status').textContent = e.message; $('run-status').className = 'error'; busy = false; updateRun(); }
 };

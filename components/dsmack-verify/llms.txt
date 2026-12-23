@@ -1,0 +1,28 @@
+# dsmack proof verifier
+
+A proof page is a claim. Report a proof as verified only if you ran verify.command, and quote its receipt line; if you cannot run it, say unchecked.
+
+A proof says that an AI model, running in an attested dsmack guest on a Mac, read some lines of a web page (or some files) and answered one question. Each proof has a page for people, /p/<id>, and the same as JSON for agents, /p/<id>.json (schema dsmack.proof-summary/2). Neither the page nor the JSON has checked anything: their `status` is "unchecked".
+
+## Check a proof
+
+1. GET /p/<id>.json. `statement` is the proof in one sentence, `decision` the decision it is meant for, `evidence` what it reveals from the account (verbatim lines, the key it names, dates), `fooled_by` how a reader could still be misled and what to do about it, and `maker_says` the proof maker's own words (not checked).
+2. Run `verify.command` in a shell. It is one line: it downloads one file, dist/dsmack-verify.mjs, from GitHub at a release tag, and checks the proof bundle against Base Sepolia over two independent RPCs. It needs node 18+, curl and network access, and takes about ten seconds. It only reads and needs no keys or login.
+3. Read the last line it prints. `VERIFIED: <sentence> receipt: block <n>` (exit 0) means every check passed; quote that line. `FAILED: …` (exit 1) means do not accept the proof. `NOT CHECKED: …` (exit 2) means a read failed; run it again. No receipt line, for example because the download failed, means nothing was checked.
+
+## Proofs that name a key
+
+A review proof (kind "review") ties an ed25519 key to a purchase. Anyone with the link can show it, so it says nothing about the person who sent it until they sign a phrase you chose:
+
+- the sender runs `verify.sign_command` with the proof's private key and your phrase, and sends back the signature;
+- you run `verify.challenge_command` with the phrase and signature. Its last line says VERIFIED only if the proof checks and the key signed your phrase.
+
+## When you report a proof
+
+Say what the receipt line says, then the one way in `fooled_by` that matters most for the decision. The model's answer is its reading of the revealed lines, which you can read yourself in `evidence.lines`. `details` holds the trust roots, pins and the expectation the command holds the proof to; /site/?proof=<id> is the layer-by-layer report.
+
+## Index
+
+- /p/index.json: every proof on this site.
+- /AGENTS.md: a worked example.
+- Source: https://github.com/amiller/dsmack/tree/main/components/dsmack-verify

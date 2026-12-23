@@ -116,7 +116,7 @@ def manifest(digest, base, agent, artifacts, browser=None, wg_endpoint=None):
         # The tab-teleport guest image (built with PRIVATE=/run/dsmack) with no host link: the agent reaches its bridge on
         # browser:7900. Its profile and the tab live in /run/dsmack, which no other service mounts, and it reaches the web
         # only through WireGuard to wg_endpoint.
-        sys.path.insert(0, str(ROOT/'applications/tab-teleport/guest'))
+        sys.path.insert(0, str(ROOT/'components/tab-teleport/guest'))
         from workload import CHROMIUM
         services['browser'] = {'image': f'127.0.0.1:5005/tab-teleport@{browser}', 'read_only': True, 'entrypoint': ['/opt/guest.sh'],
                                'environment': {'VIEW': 'none', 'CHROMIUM_ARGS': json.dumps(CHROMIUM)},

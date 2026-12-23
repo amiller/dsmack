@@ -1,8 +1,8 @@
 """dsmack-agent studio DIR: a page on 127.0.0.1 for making views of the recordings of the record turns under DIR.
 
 Recordings are decrypted in this process with RECORDING_KEY on request; their text goes only to the page, whose URL
-carries a random token, and is never written to disk. Run calls `dsmack-agent run --view`, and the view's card is
-rendered by the card verifier's own site (applications/card-verifier), served here.
+carries a random token, and is never written to disk. Run calls `dsmack-agent run --view`, and the view's proof is
+rendered by the proof verifier's own site (components/dsmack-verify), served here.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -15,7 +15,7 @@ import threading
 from urllib.parse import unquote
 
 SKILL = Path(__file__).resolve().parent
-VERIFIER = SKILL.parents[1]/'card-verifier'
+VERIFIER = SKILL.parents[2]/'components/dsmack-verify'
 TYPES = {'.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
          '.jpg': 'image/jpeg', '.tar': 'application/x-tar'}
 
@@ -39,9 +39,9 @@ def serve(root, port, recording, view_tree, leak_hits, staged_lines):
             req, verdict = json.loads((p/'request.json').read_bytes()), p/'artifacts/verdict'
             v = json.loads(verdict.read_bytes()) if verdict.exists() else {}
             return {'name': p.name, 'prompt': req['prompt'], 'answer': v.get('answer'), 'staged': v.get('staged'),
-                    'card': (p/'card/card.json').exists(), 'tar': (p/'card.tar').exists()}
+                    'proof': (p/'card/card.json').exists(), 'tar': (p/'card.tar').exists()}
         return {'records': [{'name': p.name, **json.loads((p/'artifacts/verdict').read_bytes())['recording'],
-                             'card': (p/'card/card.json').exists(), 'views': [view(v) for v in views if (v/'record').resolve() == p]}
+                             'proof': (p/'card/card.json').exists(), 'views': [view(v) for v in views if (v/'record').resolve() == p]}
                             for p in dirs if (p/'artifacts/recording-enc').exists()], 'jobs': list(jobs)}
 
     def record(name):
@@ -51,7 +51,7 @@ def serve(root, port, recording, view_tree, leak_hits, staged_lines):
 
     def preview(q):
         """What a view staging q['stage'] would carry from the recording, and the recording's other lines and URLs found
-        in it, in the question or in the record card the view card holds."""
+        in it, in the question or in the record proof the view proof holds."""
         tree, _, _ = view_tree(sub(q['record']), q['stage'])
         staged = {n: b for n, b in tree.items() if n != 'index'}
         question = {'question': '\n'.join([q['prompt'], *q['answers']]).encode()}
@@ -77,16 +77,16 @@ def serve(root, port, recording, view_tree, leak_hits, staged_lines):
 
     def bundle(q):
         args = [x for k in ('made_by', 'note') if q.get(k) for x in ('--' + k.replace('_', '-'), q[k])]
-        p = subprocess.run([sys.executable, str(SKILL/'dsmack-agent'), 'card', str(sub(q['out'])), '--tar', *args], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, str(SKILL/'dsmack-agent'), 'proof', str(sub(q['out'])), '--tar', *args], capture_output=True, text=True)
         return {'code': p.returncode, 'log': p.stderr, 'tar': str(sub(q['out'], 'card.tar'))}
 
     def static(rest):
-        """card-verifier files (site/, the .mjs modules) at verifier/…, and a turn's card/ and card.tar at out/NAME/…"""
+        """dsmack-verify files (site/, the .mjs modules) at verifier/…, and a turn's card/ and card.tar at out/NAME/…"""
         if rest[0] == 'verifier':
             assert rest[1:2] == ['site'] or len(rest) == 2 and rest[1].endswith('.mjs'), 'not a verifier file'
             sub(*rest[1:])
             return (VERIFIER.joinpath(*rest[1:]) / ('index.html' if rest[-1] == 'site' else '')).read_bytes()
-        assert rest[2:3] == ['card'] or rest[2:] == ['card.tar'], 'not a card file'
+        assert rest[2:3] == ['card'] or rest[2:] == ['card.tar'], 'not a proof file'
         return sub(*rest[1:]).read_bytes()
 
     GET = {'list': lambda r: listing(), 'record': lambda r: record(r[0]), 'run': lambda r: jobs[r[0]]}

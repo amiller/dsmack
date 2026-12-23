@@ -76,7 +76,7 @@ async function summary(dir, id, site, tag, commit, dist, chain) {
       question: record ? null : request.prompt, asked, answer: verdict.answer ?? null, runs: record ? null : { agreed, of: n }, model, dates,
     },
     fooled_by: context.fooled_by,
-    maker_says: context.maker_says,
+    story: context.story, maker_says: context.maker_says,
     details: {
       claim: r.claim,
       checked: [
@@ -111,10 +111,20 @@ const page = (s) => {
 <meta name="description" content="${esc(s.rule)}"><meta property="og:title" content="${esc(s.statement)}"><meta property="og:description" content="${esc(s.rule)}">
 <link rel="alternate" type="application/json" href="${esc(d.links.json)}"><link rel="stylesheet" href="../site/card.css">
 <body><main>
+<p class="site">A <a href="https://github.com/amiller/dsmack/blob/${esc(d.pins.verifier.tag)}/docs/browser-cards.md">dsmack card</a>: a claim about what an account showed, recorded on an attested Mac, that anyone can check.</p>
 <p class="eyebrow">${esc(eyebrow)}</p>
 <h1>${esc(s.statement)}</h1>
 <p class="sub">${esc(s.sub)}</p>
+${s.story ? `<p class="story">${esc(s.story)}</p>` : ""}
 <p id="status" class="strip">Unchecked: run the command below. This page has not verified anything.</p>
+<section><h2>Everything this card reveals${s.kind === "repo-files" ? "" : " from the account"}</h2>
+<p>${esc(e.reveals)}</p>
+${e.lines ? `<div class="reveal">${Object.entries(e.lines).map(([k, ls]) => `<pre>${esc(ls.join("\n"))}</pre>`).join("")}</div>` : ""}
+${e.files ? `<div class="reveal"><pre>${esc(e.files.join("\n"))}</pre></div>` : ""}
+${e.key ? `<p>The key it names, in full:</p>${copy(e.key)}` : ""}
+<p class="small">${e.dates.map((x) => `${esc(x.what)} ${esc(x.utc)}${x.clock ? ` by ${esc(x.clock)} clock` : ""}${x.block ? ` (block ${x.block})` : ""}`).join(" · ") || "The card binds no date."}</p>
+<p>${esc(e.asked)}</p>
+</section>
 
 <section><h2>Check this card yourself with one command</h2>
 <p>${esc(ruleHere)}</p>
@@ -132,16 +142,8 @@ ${v.challenge_command ? `
 <p>Then you run this, which checks the card and the signature together:</p>
 <div id="chk">${copy(v.challenge_command)}</div>
 </section>` : ""}
-<section><h2>Everything this card reveals${s.kind === "repo-files" ? "" : " from the account"}</h2>
-<p>${esc(e.reveals)}</p>
-${e.lines ? `<div class="reveal">${Object.entries(e.lines).map(([k, ls]) => `<pre>${esc(ls.join("\n"))}</pre>`).join("")}</div>` : ""}
-${e.files ? `<div class="reveal"><pre>${esc(e.files.join("\n"))}</pre></div>` : ""}
-${e.key ? `<p>The key it names, in full:</p>${copy(e.key)}` : ""}
-<p class="small">${e.dates.map((x) => `${esc(x.what)} ${esc(x.utc)}${x.clock ? ` by ${esc(x.clock)} clock` : ""}${x.block ? ` (block ${x.block})` : ""}`).join(" · ") || "The card binds no date."}</p>
-<p>${esc(e.asked)}</p>
-</section>
 
-<section class="maker"><h2>The maker says (not checked)</h2><p>${esc(s.maker_says)}</p></section>
+${s.maker_says ? `<section class="maker"><h2>The maker says (not checked)</h2><p>${esc(s.maker_says)}</p></section>` : ""}
 
 <section><h2>How you could still be fooled</h2>${list(s.fooled_by)}</section>
 
@@ -169,6 +171,7 @@ if (phrase) {
   phrase.oninput = sig.oninput = update; update();
 }
 const status = document.getElementById("status");
+status.className = "strip checking"; status.textContent = "Unchecked. Checking this card in your browser now, which takes about 20 seconds…";
 try {
   const res = await fetch(${JSON.stringify(`../cards/${s.id}.tar`)});
   if (!res.ok) throw Error(\`the card bundle: HTTP \${res.status}\`);

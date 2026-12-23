@@ -23,3 +23,6 @@ li{margin:.5rem 0}
 details{margin-top:2.5rem;border-top:1px solid var(--line);padding-top:1rem}summary{cursor:pointer;font-weight:600}
 details pre{background:var(--code);padding:.75rem;border-radius:6px}
 a{color:var(--ok)}
+.site{margin:0 0 1.5rem;font-size:.9rem;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:.75rem}
+.story{font-size:1.05rem;margin:0 0 1.25rem}
+.strip.checking{background:var(--warnbg);color:var(--warn)}
